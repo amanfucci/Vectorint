@@ -3,6 +3,7 @@ package io.github.kamui2040.vectorint.presentation.overview
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,8 +41,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,9 +57,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.kamui2040.vectorint.R
-import io.github.kamui2040.vectorint.core.ActivityState
-import io.github.kamui2040.vectorint.core.CategoryId
-import io.github.kamui2040.vectorint.core.CustomCategory
+import io.github.kamui2040.vectorint.core.ActivityEntry
+import io.github.kamui2040.vectorint.core.ActivityId
+import io.github.kamui2040.vectorint.presentation.activity.ActivityHistoryCard
 import io.github.kamui2040.vectorint.presentation.category.categoryInfo
 import io.github.kamui2040.vectorint.presentation.category.imageVector
 import io.github.kamui2040.vectorint.presentation.component.MonthBrowser
@@ -72,8 +75,14 @@ internal fun OverviewScreen(
     onPreviousMonth: () -> Unit = {},
     onNextMonth: () -> Unit = {},
     onCurrentMonth: () -> Unit = {},
+    onActivitySelected: (ActivityId) -> Unit = {},
+    onPreviewSelected: (ActivityEntry) -> Unit = {},
+    expensesOnly: Boolean = false,
+    summaryOnly: Boolean = false,
+    filtersApplied: Boolean = false,
+    topActions: @Composable () -> Unit = {},
 ) {
-    val screenTitle = stringResource(R.string.navigation_overview)
+    val screenTitle = stringResource(if (summaryOnly) R.string.navigation_home else R.string.navigation_overview)
     Surface(
         modifier =
             modifier
@@ -97,23 +106,36 @@ internal fun OverviewScreen(
                 onNextMonth = onNextMonth,
                 onCurrentMonth = onCurrentMonth,
             )
+            if (!summaryOnly) topActions()
             when (state) {
                 is OverviewUiState.Loading -> OverviewLoading()
                 is OverviewUiState.NeedsCurrentFunds ->
                     OverviewMessageCard(
-                        title = stringResource(R.string.overview_needs_funds_title),
-                        body = stringResource(R.string.overview_needs_funds_body),
-                        actionLabel = stringResource(R.string.overview_set_current_funds),
+                        title =
+                            stringResource(
+                                if (expensesOnly) R.string.expense_account_required else R.string.overview_needs_funds_title,
+                            ),
+                        body = stringResource(if (expensesOnly) R.string.expense_account_help else R.string.overview_needs_funds_body),
+                        actionLabel = stringResource(if (expensesOnly) R.string.account_add else R.string.overview_set_current_funds),
                         onAction = onSetCurrentFunds,
                     )
 
                 is OverviewUiState.Empty ->
-                    OverviewMessageCard(
-                        title = stringResource(R.string.overview_empty_title),
-                        body = stringResource(R.string.overview_empty_body),
-                    )
+                    when {
+                        summaryOnly && state.total != null -> ExpenseTotalCard(state.total)
+                        filtersApplied ->
+                            Text(
+                                stringResource(R.string.history_no_matches),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            )
+                        else ->
+                            OverviewMessageCard(
+                                title = stringResource(R.string.overview_empty_title),
+                                body = stringResource(R.string.overview_empty_body),
+                            )
+                    }
 
-                is OverviewUiState.Ready -> OverviewReady(state)
+                is OverviewUiState.Ready -> OverviewReady(state, onActivitySelected, onPreviewSelected, summaryOnly, expensesOnly)
                 is OverviewUiState.Unsafe ->
                     OverviewMessageCard(
                         title = stringResource(R.string.overview_unavailable),
@@ -130,6 +152,7 @@ internal fun OverviewScreen(
                         onAction = onRetry,
                     )
             }
+            if (summaryOnly) topActions()
         }
     }
 }
@@ -197,33 +220,55 @@ private fun OverviewMessageCard(
 }
 
 @Composable
-private fun OverviewReady(state: OverviewUiState.Ready) {
+private fun ExpenseTotalCard(amount: String) {
     val flowColors = MaterialTheme.flowColors
-    val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val sliceColors = overviewSliceColors(state.slices.size, darkTheme)
-    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(28.dp),
-            color = flowColors.expenseContainer,
-            contentColor = flowColors.onExpenseContainer,
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        color = flowColors.expenseContainer,
+        contentColor = flowColors.onExpenseContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.overview_total_expenses),
-                    modifier = Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                Text(
-                    text = state.totalExpenses,
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            Text(
+                text = stringResource(R.string.overview_total_expenses),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Text(
+                text = amount,
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
         }
+    }
+}
+
+@Composable
+private fun OverviewReady(
+    state: OverviewUiState.Ready,
+    onActivitySelected: (ActivityId) -> Unit,
+    onPreviewSelected: (ActivityEntry) -> Unit,
+    summaryOnly: Boolean,
+    expensesOnly: Boolean,
+) {
+    var expandedCategory by rememberSaveable(state.monthLabel) { mutableStateOf<String?>(null) }
+
+    fun toggleSlice(index: Int) {
+        val key =
+            state.slices[index]
+                .categoryId
+                ?.value
+                .orEmpty()
+        expandedCategory = key.takeUnless { expandedCategory == it }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        ExpenseTotalCard(state.totalExpenses)
+        if (summaryOnly) return@Column
+        val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
+        val sliceColors = overviewSliceColors(state.slices.size, darkTheme)
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(28.dp),
@@ -242,14 +287,28 @@ private fun OverviewReady(state: OverviewUiState.Ready) {
                 ExpensePieChart(
                     slices = state.slices,
                     colors = sliceColors,
+                    onSliceTap = ::toggleSlice,
+                    selectedIndex =
+                        expandedCategory
+                            ?.let { key ->
+                                state.slices.indexOfFirst { it.categoryId?.value.orEmpty() == key }
+                            }?.takeIf { it >= 0 },
                     contentDescription = stringResource(R.string.overview_chart_description),
                     modifier = Modifier.align(Alignment.CenterHorizontally),
                 )
+                state.slices.firstOrNull { expandedCategory == it.categoryId?.value.orEmpty() }?.let { selected ->
+                    val name = categoryInfo(selected.categoryId, state.customCategories).name
+                    Text(
+                        stringResource(R.string.overview_slice_selection, name, selected.amount, selected.share),
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
                 Column {
                     state.slices.forEachIndexed { index, slice ->
                         val info = categoryInfo(slice.categoryId, state.customCategories)
                         key(state.monthLabel, slice.categoryId?.value) {
-                            var expanded by rememberSaveable { mutableStateOf(false) }
+                            val expanded = expandedCategory == slice.categoryId?.value.orEmpty()
                             OverviewLegendRow(
                                 name = info.name,
                                 icon = info.icon.imageVector(),
@@ -257,11 +316,27 @@ private fun OverviewReady(state: OverviewUiState.Ready) {
                                 share = slice.share,
                                 color = sliceColors[index % sliceColors.size],
                                 expanded = expanded,
-                                onToggle = { expanded = !expanded },
+                                onToggle = { toggleSlice(index) },
                             )
                             if (expanded) {
-                                slice.activities.forEach { activity ->
-                                    OverviewActivityRow(activity, slice.categoryId, state.customCategories)
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    slice.activities.forEach { activity ->
+                                        ActivityHistoryCard(
+                                            item = activity.historyItem,
+                                            customCategories = state.customCategories,
+                                            onClick = {
+                                                val preview = activity.previewEntry
+                                                if (preview ==
+                                                    null
+                                                ) {
+                                                    onActivitySelected(activity.historyItem.id)
+                                                } else {
+                                                    onPreviewSelected(preview)
+                                                }
+                                            },
+                                            showDirection = !expensesOnly,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -280,6 +355,8 @@ private fun ExpensePieChart(
     slices: List<OverviewSliceUi>,
     colors: List<Color>,
     contentDescription: String,
+    onSliceTap: (Int) -> Unit,
+    selectedIndex: Int?,
     modifier: Modifier = Modifier,
 ) {
     Canvas(
@@ -288,7 +365,21 @@ private fun ExpensePieChart(
                 .fillMaxWidth(0.78f)
                 .sizeIn(maxWidth = 280.dp)
                 .aspectRatio(1f)
-                .semantics { this.contentDescription = contentDescription },
+                .pointerInput(slices, onSliceTap) {
+                    detectTapGestures { position ->
+                        val delta = position - Offset(size.width / 2f, size.height / 2f)
+                        if (delta.getDistance() <= minOf(size.width, size.height) / 2f) {
+                            val angle = (Math.toDegrees(kotlin.math.atan2(delta.y.toDouble(), delta.x.toDouble())) + 450.0) % 360.0
+                            var endAngle = 0.0
+                            val index =
+                                slices.indexOfFirst { slice ->
+                                    endAngle += slice.fraction * 360.0
+                                    angle < endAngle
+                                }
+                            onSliceTap(if (index >= 0) index else slices.lastIndex)
+                        }
+                    }
+                }.semantics { this.contentDescription = contentDescription },
     ) {
         var startAngle = -90f
         slices.forEachIndexed { index, slice ->
@@ -299,7 +390,7 @@ private fun ExpensePieChart(
                     slice.fraction * 360f
                 }
             drawArc(
-                color = colors[index % colors.size],
+                color = colors[index].let { if (selectedIndex == null || selectedIndex == index) it else it.copy(alpha = 0.55f) },
                 startAngle = startAngle,
                 sweepAngle = sweepAngle,
                 useCenter = true,
@@ -354,7 +445,7 @@ private fun OverviewLegendRow(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.End,
-                color = MaterialTheme.flowColors.onExpenseContainer,
+                color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
                 text = share,
@@ -367,46 +458,6 @@ private fun OverviewLegendRow(
             if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
             contentDescription = null,
         )
-    }
-}
-
-@Composable
-private fun OverviewActivityRow(
-    activity: OverviewActivityUi,
-    rootId: CategoryId?,
-    customCategories: List<CustomCategory>,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 24.dp, top = 8.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = activity.name.ifBlank { stringResource(R.string.activity_unnamed) },
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (activity.categoryId != rootId) {
-                Text(
-                    categoryInfo(activity.categoryId, customCategories, includeParent = false).name,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Text(
-                stringResource(
-                    if (activity.state == ActivityState.CONFIRMED) {
-                        R.string.activity_timing_confirmed
-                    } else {
-                        R.string.activity_timing_planned_date
-                    },
-                    activity.date,
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(activity.amount, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 

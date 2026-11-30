@@ -78,6 +78,16 @@ internal sealed interface EntrySaveResult {
     data object StorageFailed : EntrySaveResult
 }
 
+internal data class OneOffActivityDraft(
+    val name: String,
+    val amount: String,
+    val accountId: AccountId,
+    val direction: Direction,
+    val date: LocalDate,
+    val categoryId: CategoryId?,
+    val tags: Set<Tag>,
+)
+
 internal data class OneOffActivityFormSeed(
     val currencyCode: CurrencyCode,
     val accounts: List<Account> = emptyList(),
@@ -123,6 +133,8 @@ internal class OneOffActivityEditor(
             OneOffActivityLoadResult.Failed
         }
 
+    fun today(): LocalDate = LocalDate.now(clock)
+
     suspend fun save(
         nameInput: String,
         amountInput: String,
@@ -132,6 +144,7 @@ internal class OneOffActivityEditor(
         tags: Set<Tag> = emptySet(),
         categoryId: CategoryId? = null,
         accountId: AccountId = io.github.kamui2040.vectorint.core.LEGACY_DEFAULT_ACCOUNT_ID,
+        date: LocalDate = today(),
     ): EntrySaveResult {
         val name = nameInput.trim()
         if (name.isEmpty()) return EntrySaveResult.InvalidName
@@ -151,9 +164,14 @@ internal class OneOffActivityEditor(
                 direction = direction,
                 amount = money,
                 state = state,
-                budgetMonth = BudgetMonth(YearMonth.now(clock)),
-                expectedOn = if (state == ActivityState.PLANNED) LocalDate.now(clock) else null,
-                bookedAt = if (state == ActivityState.CONFIRMED) now else null,
+                budgetMonth = BudgetMonth(YearMonth.from(date)),
+                expectedOn = date.takeIf { state == ActivityState.PLANNED },
+                bookedAt =
+                    if (state == ActivityState.CONFIRMED) {
+                        if (date == today()) now else date.atStartOfDay(clock.zone).toInstant()
+                    } else {
+                        null
+                    },
                 source = ActivitySource.OneOff,
                 categoryId = categoryId,
                 tags = tags,

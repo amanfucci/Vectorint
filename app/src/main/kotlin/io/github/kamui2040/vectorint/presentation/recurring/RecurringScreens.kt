@@ -63,6 +63,7 @@ import io.github.kamui2040.vectorint.presentation.category.CategoryManager
 import io.github.kamui2040.vectorint.presentation.category.CategorySelector
 import io.github.kamui2040.vectorint.presentation.category.CategorySummary
 import io.github.kamui2040.vectorint.presentation.component.InfoHeading
+import io.github.kamui2040.vectorint.presentation.entry.OneOffActivityDraft
 import io.github.kamui2040.vectorint.presentation.tag.TagEditor
 import io.github.kamui2040.vectorint.presentation.tag.TagSummary
 import io.github.kamui2040.vectorint.presentation.tag.rememberTagState
@@ -76,11 +77,12 @@ internal fun RecurringListRoute(
     onItemSelected: (RecurringItemId) -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val state by
-        produceState<RecurringListUiState>(initialValue = RecurringListUiState.Loading, key1 = loadKey) {
-            value = loader.load()
+        produceState<RecurringListUiState>(initialValue = RecurringListUiState.Loading, key1 = loadKey, key2 = expensesOnly) {
+            value = loader.load(expensesOnly)
         }
     RecurringListScreen(
         state = state,
@@ -251,6 +253,8 @@ internal fun RecurringItemRoute(
     onOpenNotificationSettings: () -> Unit,
     onChanged: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    monthlyDraft: OneOffActivityDraft? = null,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val result by
@@ -290,7 +294,22 @@ internal fun RecurringItemRoute(
                     editor = editor,
                     categoryManager = categoryManager,
                     scheduleAdapter = scheduleAdapter,
-                    seed = current.seed,
+                    seed =
+                        if (monthlyDraft == null || current.seed.isEditing) {
+                            current.seed
+                        } else {
+                            current.seed.copy(
+                                nameInput = monthlyDraft.name,
+                                amountInput = monthlyDraft.amount,
+                                accountId = monthlyDraft.accountId,
+                                direction = if (expensesOnly) Direction.EXPENSE else monthlyDraft.direction,
+                                firstOccurrence = monthlyDraft.date,
+                                tags = monthlyDraft.tags,
+                                categoryId = monthlyDraft.categoryId,
+                            )
+                        },
+                    expensesOnly = expensesOnly,
+                    fixedMonthly = monthlyDraft != null && !current.seed.isEditing,
                     notificationsAvailable = notificationsAvailable,
                     onEnableNotifications = onEnableNotifications,
                     onOpenNotificationSettings = onOpenNotificationSettings,
@@ -307,6 +326,8 @@ private fun RecurringItemReadyRoute(
     categoryManager: CategoryManager,
     scheduleAdapter: RecurringScheduleInputAdapter,
     seed: RecurringItemFormSeed,
+    expensesOnly: Boolean,
+    fixedMonthly: Boolean,
     notificationsAvailable: Boolean,
     onEnableNotifications: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
@@ -348,6 +369,8 @@ private fun RecurringItemReadyRoute(
     BackHandler(enabled = !saving, onBack = onBack)
     RecurringItemEditorScreen(
         seed = seed,
+        expensesOnly = expensesOnly,
+        fixedMonthly = fixedMonthly,
         nameInput = nameInput,
         amountInput = amountInput,
         accountId = AccountId(accountIdValue),
@@ -649,6 +672,8 @@ internal fun RecurringItemEditorScreen(
     onSave: () -> Unit,
     onDelete: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    fixedMonthly: Boolean = false,
 ) {
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -701,44 +726,46 @@ internal fun RecurringItemEditorScreen(
                 enabled = !saving,
                 onAccountChange = onAccountChange,
             )
-            if (direction == Direction.INCOME) {
-                InfoHeading(
-                    title = stringResource(R.string.activity_direction),
-                    help = stringResource(R.string.recurring_expected_income_note),
-                )
-            } else {
-                RecurringSectionHeading(stringResource(R.string.activity_direction))
-            }
-            val expenseColors = directionColors(Direction.EXPENSE)
-            val incomeColors = directionColors(Direction.INCOME)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                FilterChip(
-                    selected = direction == Direction.EXPENSE,
-                    onClick = { onDirectionChange(Direction.EXPENSE) },
-                    label = { Text(stringResource(R.string.activity_expense)) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !saving,
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = expenseColors.container,
-                            selectedLabelColor = expenseColors.onContainer,
-                        ),
-                )
-                FilterChip(
-                    selected = direction == Direction.INCOME,
-                    onClick = { onDirectionChange(Direction.INCOME) },
-                    label = { Text(stringResource(R.string.activity_income)) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !saving,
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = incomeColors.container,
-                            selectedLabelColor = incomeColors.onContainer,
-                        ),
-                )
+            if (!expensesOnly) {
+                if (direction == Direction.INCOME) {
+                    InfoHeading(
+                        title = stringResource(R.string.activity_direction),
+                        help = stringResource(R.string.recurring_expected_income_note),
+                    )
+                } else {
+                    RecurringSectionHeading(stringResource(R.string.activity_direction))
+                }
+                val expenseColors = directionColors(Direction.EXPENSE)
+                val incomeColors = directionColors(Direction.INCOME)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    FilterChip(
+                        selected = direction == Direction.EXPENSE,
+                        onClick = { onDirectionChange(Direction.EXPENSE) },
+                        label = { Text(stringResource(R.string.activity_expense)) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !saving,
+                        colors =
+                            FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = expenseColors.container,
+                                selectedLabelColor = expenseColors.onContainer,
+                            ),
+                    )
+                    FilterChip(
+                        selected = direction == Direction.INCOME,
+                        onClick = { onDirectionChange(Direction.INCOME) },
+                        label = { Text(stringResource(R.string.activity_income)) },
+                        modifier = Modifier.weight(1f),
+                        enabled = !saving,
+                        colors =
+                            FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = incomeColors.container,
+                                selectedLabelColor = incomeColors.onContainer,
+                            ),
+                    )
+                }
             }
             InfoHeading(
                 title = stringResource(R.string.recurring_schedule),
@@ -770,14 +797,16 @@ internal fun RecurringItemEditorScreen(
                 enabled = !saving,
                 issue = issue,
                 intervalContent = {
-                    RepeatIntervalControls(
-                        repeatEveryInput = repeatEveryInput,
-                        repeatUnit = repeatUnit,
-                        enabled = !saving,
-                        isError = issue == RecurringItemMutationResult.InvalidSchedule,
-                        onRepeatEveryChange = onRepeatEveryChange,
-                        onRepeatUnitChange = onRepeatUnitChange,
-                    )
+                    if (!fixedMonthly) {
+                        RepeatIntervalControls(
+                            repeatEveryInput = repeatEveryInput,
+                            repeatUnit = repeatUnit,
+                            enabled = !saving,
+                            isError = issue == RecurringItemMutationResult.InvalidSchedule,
+                            onRepeatEveryChange = onRepeatEveryChange,
+                            onRepeatUnitChange = onRepeatUnitChange,
+                        )
+                    }
                 },
                 onSelectFirstOccurrence = onSelectFirstOccurrence,
                 onSelectFirstPeriodEndsOn = onSelectFirstPeriodEndsOn,

@@ -57,7 +57,7 @@ class CategoryWorkflowsTest {
         }
 
     @Test
-    fun `only existing custom categories can be deleted`() =
+    fun `both custom and built-in categories can be deleted once`() =
         runBlocking {
             val categoryId = CategoryId("custom_gifts")
             val manager = CategoryManager(repository, CustomCategoryIdFactory { categoryId })
@@ -65,6 +65,8 @@ class CategoryWorkflowsTest {
 
             assertEquals(CategoryMutationResult.Deleted, manager.delete(categoryId))
             assertEquals(CategoryMutationResult.Missing, manager.delete(categoryId))
-            assertEquals(CategoryMutationResult.Missing, manager.delete(CategoryId("housing")))
+            val housing = CategoryId("housing")
+            assertEquals(CategoryMutationResult.Deleted, manager.delete(housing))
+            assertEquals(CategoryMutationResult.Missing, manager.delete(housing))
         }
 }

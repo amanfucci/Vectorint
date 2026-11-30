@@ -10,6 +10,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,15 +26,24 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import io.github.kamui2040.vectorint.backup.AndroidBackupDocumentGateway
 import io.github.kamui2040.vectorint.backup.AutoBackupTrigger
 import io.github.kamui2040.vectorint.backup.BackupCoordinator
 import io.github.kamui2040.vectorint.backup.BackupDocumentService
+import io.github.kamui2040.vectorint.core.AccountId
 import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.BudgetMonth
+import io.github.kamui2040.vectorint.core.CategoryId
+import io.github.kamui2040.vectorint.core.Direction
 import io.github.kamui2040.vectorint.core.RecurringItemId
+import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.data.RecurringOccurrenceCoordinator
 import io.github.kamui2040.vectorint.data.UserSettings
 import io.github.kamui2040.vectorint.presentation.about.AboutDialog
@@ -36,8 +53,12 @@ import io.github.kamui2040.vectorint.presentation.activity.ActivityEditRoute
 import io.github.kamui2040.vectorint.presentation.activity.ActivityEditor
 import io.github.kamui2040.vectorint.presentation.activity.ActivityHistoryLoader
 import io.github.kamui2040.vectorint.presentation.activity.ActivityHistoryRoute
+import io.github.kamui2040.vectorint.presentation.activity.ExpenseFilterControls
+import io.github.kamui2040.vectorint.presentation.activity.HistoryFilters
 import io.github.kamui2040.vectorint.presentation.activity.RegionalActivityDisplayFormatter
+import io.github.kamui2040.vectorint.presentation.category.CategoryManagementDialog
 import io.github.kamui2040.vectorint.presentation.category.CategoryManager
+import io.github.kamui2040.vectorint.presentation.entry.OneOffActivityDraft
 import io.github.kamui2040.vectorint.presentation.entry.OneOffActivityEditor
 import io.github.kamui2040.vectorint.presentation.entry.OneOffActivityRoute
 import io.github.kamui2040.vectorint.presentation.entry.RegionalEntryMoneyAdapter
@@ -47,6 +68,8 @@ import io.github.kamui2040.vectorint.presentation.home.HomeUiState
 import io.github.kamui2040.vectorint.presentation.home.RegionalHomeValueFormatter
 import io.github.kamui2040.vectorint.presentation.navigation.MainView
 import io.github.kamui2040.vectorint.presentation.navigation.MainViewScaffold
+import io.github.kamui2040.vectorint.presentation.overview.ExpenseFilterOptions
+import io.github.kamui2040.vectorint.presentation.overview.ExpenseTrendScreen
 import io.github.kamui2040.vectorint.presentation.overview.OverviewScreen
 import io.github.kamui2040.vectorint.presentation.overview.OverviewStateLoader
 import io.github.kamui2040.vectorint.presentation.overview.OverviewUiState
@@ -66,6 +89,9 @@ import io.github.kamui2040.vectorint.presentation.theme.VectorintTheme
 import io.github.kamui2040.vectorint.reminder.REMINDER_INTENT_ACTION
 import io.github.kamui2040.vectorint.reminder.REMINDER_ITEM_ID_EXTRA
 import io.github.kamui2040.vectorint.widget.QUICK_ADD_INTENT_ACTION
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 class MainActivity : AppCompatActivity() {
     private var notificationsAvailable by mutableStateOf(false)
@@ -163,16 +189,40 @@ class MainActivity : AppCompatActivity() {
             var selectedOverviewMonthOffset by rememberSaveable { mutableIntStateOf(0) }
             var destination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
             var activityReturnDestination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
+            var editReturnDestination by rememberSaveable { mutableStateOf(AppDestination.ACTIVITY_HISTORY) }
+            var accountReturnDestination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
+            var monthlyDraft by rememberSaveable { mutableStateOf<Bundle?>(null) }
+            var overviewAccount by rememberSaveable { mutableStateOf<String?>(null) }
+            var overviewTags by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+            var trendAccount by rememberSaveable { mutableStateOf<String?>(null) }
+            var trendCategory by rememberSaveable { mutableStateOf<String?>(null) }
+            var trendTags by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+            val reportFilters = HistoryFilters(accountKey = overviewAccount, tags = overviewTags.toSet())
+            val trendFilters = HistoryFilters(accountKey = trendAccount, categoryKey = trendCategory, tags = trendTags.toSet())
+            val screenState = rememberSaveableStateHolder()
+
+            fun addActivity(returnTo: AppDestination) {
+                screenState.removeState(AppDestination.ADD_ACTIVITY.name)
+                activityReturnDestination = returnTo
+                monthlyDraft = null
+                destination = AppDestination.ADD_ACTIVITY
+            }
+
+            fun manageAccounts(returnTo: AppDestination) {
+                accountReturnDestination = returnTo
+                destination = AppDestination.ACCOUNTS
+            }
+
             var selectedActivityId by rememberSaveable { mutableStateOf<String?>(null) }
             var selectedRecurringItemId by rememberSaveable { mutableStateOf<String?>(null) }
             var showSettings by rememberSaveable { mutableStateOf(false) }
+            var showCategories by rememberSaveable { mutableStateOf(false) }
             var showAbout by rememberSaveable { mutableStateOf(false) }
 
             LaunchedEffect(pendingQuickAddRequest) {
                 if (pendingQuickAddRequest) {
                     selectedHomeMonthOffset = 0
-                    activityReturnDestination = AppDestination.HOME
-                    destination = AppDestination.ADD_ACTIVITY
+                    addActivity(AppDestination.HOME)
                     showSettings = false
                     showAbout = false
                     pendingQuickAddRequest = false
@@ -181,6 +231,7 @@ class MainActivity : AppCompatActivity() {
 
             LaunchedEffect(pendingReminderItemId) {
                 pendingReminderItemId?.let { reminderItemId ->
+                    monthlyDraft = null
                     selectedRecurringItemId = reminderItemId
                     destination = AppDestination.EDIT_RECURRING_ITEM
                     pendingReminderItemId = null
@@ -199,31 +250,72 @@ class MainActivity : AppCompatActivity() {
                                     homeStateLoader.currentMonth().value.plusMonths(selectedHomeMonthOffset.toLong()),
                                 )
                             val selectedMonthLabel = homeStateLoader.formatMonth(selectedMonth)
-                            val homeState by
-                                produceState<HomeUiState>(
-                                    initialValue = HomeUiState.Loading(selectedMonthLabel),
-                                    key1 = reloadKey,
-                                    key2 = resumeGeneration,
-                                    key3 = selectedHomeMonthOffset,
+                            if (userSettings.expensesOnly) {
+                                val expenses by produceState<OverviewUiState>(
+                                    OverviewUiState.Loading(selectedMonthLabel),
+                                    reloadKey,
+                                    resumeGeneration,
+                                    selectedHomeMonthOffset,
                                 ) {
-                                    value = HomeUiState.Loading(selectedMonthLabel)
-                                    value = homeStateLoader.load(selectedMonth)
+                                    value = OverviewUiState.Loading(selectedMonthLabel)
+                                    value = overviewStateLoader.load(selectedMonth, showZero = true)
                                 }
-                            HomeScreen(
-                                state = homeState,
-                                onRetry = { reloadKey++ },
-                                onSetCurrentFunds = { destination = AppDestination.ACCOUNTS },
-                                onEditCurrentFunds = { destination = AppDestination.ACCOUNTS },
-                                onAddActivity = {
-                                    activityReturnDestination = AppDestination.HOME
-                                    destination = AppDestination.ADD_ACTIVITY
-                                },
-                                onViewRecurringItems = { destination = AppDestination.RECURRING_ITEMS },
-                                selectedMonthIsCurrent = selectedHomeMonthOffset == 0,
-                                onPreviousMonth = { selectedHomeMonthOffset-- },
-                                onNextMonth = { selectedHomeMonthOffset++ },
-                                onCurrentMonth = { selectedHomeMonthOffset = 0 },
-                            )
+                                OverviewScreen(
+                                    state = expenses,
+                                    onRetry = { reloadKey++ },
+                                    onSetCurrentFunds = { manageAccounts(AppDestination.HOME) },
+                                    selectedMonthIsCurrent = selectedHomeMonthOffset == 0,
+                                    onPreviousMonth = { selectedHomeMonthOffset-- },
+                                    onNextMonth = { selectedHomeMonthOffset++ },
+                                    onCurrentMonth = { selectedHomeMonthOffset = 0 },
+                                    expensesOnly = true,
+                                    summaryOnly = true,
+                                    topActions = {
+                                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            if (expenses is OverviewUiState.Ready || expenses is OverviewUiState.Empty) {
+                                                Button(onClick = { addActivity(AppDestination.HOME) }, modifier = Modifier.fillMaxWidth()) {
+                                                    Text(stringResource(R.string.home_add_activity))
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { destination = AppDestination.RECURRING_ITEMS },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(stringResource(R.string.recurring_title))
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { manageAccounts(AppDestination.HOME) },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                ) {
+                                                    Text(stringResource(R.string.accounts_title))
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                            } else {
+                                val homeState by
+                                    produceState<HomeUiState>(
+                                        initialValue = HomeUiState.Loading(selectedMonthLabel),
+                                        key1 = reloadKey,
+                                        key2 = resumeGeneration,
+                                        key3 = selectedHomeMonthOffset,
+                                    ) {
+                                        value = HomeUiState.Loading(selectedMonthLabel)
+                                        value = homeStateLoader.load(selectedMonth)
+                                    }
+                                HomeScreen(
+                                    state = homeState,
+                                    onRetry = { reloadKey++ },
+                                    onSetCurrentFunds = { manageAccounts(AppDestination.HOME) },
+                                    onEditCurrentFunds = { manageAccounts(AppDestination.HOME) },
+                                    onAddActivity = { addActivity(AppDestination.HOME) },
+                                    onViewRecurringItems = { destination = AppDestination.RECURRING_ITEMS },
+                                    selectedMonthIsCurrent = selectedHomeMonthOffset == 0,
+                                    onPreviousMonth = { selectedHomeMonthOffset-- },
+                                    onNextMonth = { selectedHomeMonthOffset++ },
+                                    onCurrentMonth = { selectedHomeMonthOffset = 0 },
+                                )
+                            }
                         }
 
                         AppDestination.OVERVIEW -> {
@@ -238,38 +330,123 @@ class MainActivity : AppCompatActivity() {
                             val overviewState by
                                 produceState<OverviewUiState>(
                                     initialValue = OverviewUiState.Loading(selectedMonthLabel),
-                                    key1 = reloadKey,
-                                    key2 = resumeGeneration,
+                                    key1 = reloadKey to resumeGeneration,
+                                    key2 = reportFilters,
                                     key3 = selectedOverviewMonthOffset,
                                 ) {
                                     value = OverviewUiState.Loading(selectedMonthLabel)
-                                    value = overviewStateLoader.load(selectedMonth)
+                                    value = overviewStateLoader.load(selectedMonth, reportFilters)
                                 }
+                            val options = reportFilterOptions(overviewStateLoader, reloadKey, resumeGeneration)
+                            val scope = rememberCoroutineScope()
+                            var openingPreview by remember { mutableStateOf(false) }
+                            var previewFailed by remember { mutableStateOf(false) }
+
+                            fun editFromOverview(activityId: ActivityId) {
+                                selectedActivityId = activityId.value
+                                editReturnDestination = AppDestination.OVERVIEW
+                                destination = AppDestination.EDIT_ACTIVITY
+                            }
+
+                            if (previewFailed) {
+                                AlertDialog(
+                                    onDismissRequest = { previewFailed = false },
+                                    title = { Text(stringResource(R.string.activity_edit_load_failed)) },
+                                    confirmButton = {
+                                        TextButton(onClick = { previewFailed = false }) {
+                                            Text(stringResource(R.string.settings_close))
+                                        }
+                                    },
+                                )
+                            }
+
                             OverviewScreen(
                                 state = overviewState,
                                 onRetry = { reloadKey++ },
-                                onSetCurrentFunds = { destination = AppDestination.ACCOUNTS },
+                                onSetCurrentFunds = { manageAccounts(AppDestination.OVERVIEW) },
                                 selectedMonthIsCurrent = selectedOverviewMonthOffset == 0,
                                 onPreviousMonth = { selectedOverviewMonthOffset-- },
                                 onNextMonth = { selectedOverviewMonthOffset++ },
                                 onCurrentMonth = { selectedOverviewMonthOffset = 0 },
+                                expensesOnly = userSettings.expensesOnly,
+                                filtersApplied = reportFilters != HistoryFilters(),
+                                onActivitySelected = ::editFromOverview,
+                                onPreviewSelected = { preview ->
+                                    if (!openingPreview) {
+                                        openingPreview = true
+                                        scope.launch {
+                                            try {
+                                                val activity = vectorintApplication.budgetRepository.materializePreview(preview)
+                                                editFromOverview(activity.id)
+                                            } catch (cancellation: CancellationException) {
+                                                throw cancellation
+                                            } catch (_: Exception) {
+                                                previewFailed = true
+                                            } finally {
+                                                openingPreview = false
+                                            }
+                                        }
+                                    }
+                                },
+                                topActions = {
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { destination = AppDestination.TRENDS },
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Text(stringResource(R.string.expense_trend_title))
+                                        }
+                                        ExpenseFilterControls(
+                                            filters = reportFilters,
+                                            accounts = options.accounts,
+                                            tags = options.tags,
+                                            customCategories = options.customCategories,
+                                            showCategories = false,
+                                            onChange = {
+                                                overviewAccount = it.accountKey
+                                                overviewTags = ArrayList(it.tags)
+                                            },
+                                        )
+                                    }
+                                },
                             )
                         }
+
+                        AppDestination.TRENDS ->
+                            ExpenseTrendScreen(
+                                loader = overviewStateLoader,
+                                filters = trendFilters,
+                                options = reportFilterOptions(overviewStateLoader, reloadKey, resumeGeneration),
+                                onFiltersChange = {
+                                    trendAccount = it.accountKey
+                                    trendCategory = it.categoryKey
+                                    trendTags = ArrayList(it.tags)
+                                },
+                                onBack = { destination = AppDestination.OVERVIEW },
+                            )
 
                         AppDestination.ACCOUNTS ->
                             AccountManagementRoute(
                                 manager = accountManager,
+                                expensesOnly = userSettings.expensesOnly,
                                 onChanged = {
                                     vectorintApplication.refreshWidgets()
                                     reloadKey++
                                 },
-                                onBack = { destination = AppDestination.HOME },
+                                onBack = { destination = accountReturnDestination },
                             )
 
                         AppDestination.ADD_ACTIVITY ->
                             OneOffActivityRoute(
                                 editor = oneOffActivityEditor,
                                 categoryManager = categoryManager,
+                                expensesOnly = userSettings.expensesOnly,
+                                onSetUpAccount = { manageAccounts(AppDestination.ADD_ACTIVITY) },
+                                onMonthlyRecurrence = {
+                                    monthlyDraft = it.toBundle()
+                                    selectedRecurringItemId = null
+                                    destination = AppDestination.ADD_RECURRING_ITEM
+                                },
                                 onSaved = {
                                     vectorintApplication.refreshWidgets()
                                     reloadKey++
@@ -281,14 +458,13 @@ class MainActivity : AppCompatActivity() {
                         AppDestination.ACTIVITY_HISTORY ->
                             ActivityHistoryRoute(
                                 loader = activityHistoryLoader,
+                                expensesOnly = userSettings.expensesOnly,
                                 onActivitySelected = { activityId ->
+                                    editReturnDestination = AppDestination.ACTIVITY_HISTORY
                                     selectedActivityId = activityId.value
                                     destination = AppDestination.EDIT_ACTIVITY
                                 },
-                                onAddActivity = {
-                                    activityReturnDestination = AppDestination.ACTIVITY_HISTORY
-                                    destination = AppDestination.ADD_ACTIVITY
-                                },
+                                onAddActivity = { addActivity(AppDestination.ACTIVITY_HISTORY) },
                                 onBack = { destination = AppDestination.HOME },
                             )
 
@@ -297,22 +473,26 @@ class MainActivity : AppCompatActivity() {
                                 editor = activityEditor,
                                 categoryManager = categoryManager,
                                 activityId = ActivityId(checkNotNull(selectedActivityId)),
+                                expensesOnly = userSettings.expensesOnly,
                                 onChanged = {
                                     vectorintApplication.refreshWidgets()
                                     reloadKey++
-                                    destination = AppDestination.ACTIVITY_HISTORY
+                                    destination = editReturnDestination
                                 },
-                                onBack = { destination = AppDestination.ACTIVITY_HISTORY },
+                                onBack = { destination = editReturnDestination },
                             )
 
                         AppDestination.RECURRING_ITEMS ->
                             RecurringListRoute(
                                 loader = recurringListLoader,
+                                expensesOnly = userSettings.expensesOnly,
                                 onItemSelected = { recurringItemId ->
+                                    monthlyDraft = null
                                     selectedRecurringItemId = recurringItemId.value
                                     destination = AppDestination.EDIT_RECURRING_ITEM
                                 },
                                 onAdd = {
+                                    monthlyDraft = null
                                     selectedRecurringItemId = null
                                     destination = AppDestination.ADD_RECURRING_ITEM
                                 },
@@ -327,6 +507,8 @@ class MainActivity : AppCompatActivity() {
                                 categoryManager = categoryManager,
                                 scheduleAdapter = recurringScheduleAdapter,
                                 recurringItemId = selectedRecurringItemId?.let(::RecurringItemId),
+                                expensesOnly = userSettings.expensesOnly,
+                                monthlyDraft = monthlyDraft?.toActivityDraft(),
                                 notificationsAvailable = notificationsAvailable,
                                 onEnableNotifications = ::enableNotifications,
                                 onOpenNotificationSettings = ::openNotificationSettings,
@@ -334,16 +516,27 @@ class MainActivity : AppCompatActivity() {
                                     vectorintApplication.refreshReminders()
                                     vectorintApplication.refreshWidgets()
                                     reloadKey++
-                                    destination = AppDestination.RECURRING_ITEMS
+                                    destination = if (monthlyDraft == null) AppDestination.RECURRING_ITEMS else activityReturnDestination
+                                    monthlyDraft = null
                                 },
-                                onBack = { destination = AppDestination.RECURRING_ITEMS },
+                                onBack = {
+                                    destination = if (monthlyDraft == null) AppDestination.RECURRING_ITEMS else AppDestination.ADD_ACTIVITY
+                                    monthlyDraft = null
+                                },
                             )
                     }
                 }
                 MainViewScaffold(
-                    selectedView = destination.mainView(activityReturnDestination),
+                    selectedView =
+                        when {
+                            destination == AppDestination.EDIT_ACTIVITY -> editReturnDestination.mainView(activityReturnDestination)
+                            monthlyDraft != null && destination == AppDestination.ADD_RECURRING_ITEM ->
+                                activityReturnDestination.mainView(activityReturnDestination)
+                            else -> destination.mainView(activityReturnDestination)
+                        },
                     onViewSelected = { selectedView ->
                         showSettings = false
+                        monthlyDraft = null
                         if (selectedView == MainView.HOME) selectedHomeMonthOffset = 0
                         destination = selectedView.toAppDestination()
                     },
@@ -370,17 +563,33 @@ class MainActivity : AppCompatActivity() {
                                     reloadKey++
                                     selectedHomeMonthOffset = 0
                                     selectedOverviewMonthOffset = 0
+                                    (listOf(AppDestination.ACTIVITY_HISTORY, AppDestination.OVERVIEW, AppDestination.TRENDS)).forEach {
+                                        screenState.removeState(it.name)
+                                    }
+                                    overviewAccount = null
+                                    overviewTags = arrayListOf()
+                                    trendAccount = null
+                                    trendCategory = null
+                                    trendTags = arrayListOf()
+                                    monthlyDraft = null
                                     destination = AppDestination.HOME
                                     showSettings = false
                                 },
                                 onOpenAbout = { showAbout = true },
+                                onOpenCategories = { showCategories = true },
                                 onBack = { showSettings = false },
                             )
                         } else {
-                            destinationContent()
+                            screenState.SaveableStateProvider(destination.name) { destinationContent() }
                         }
                     },
                 )
+                if (showCategories) {
+                    CategoryManagementDialog(categoryManager) {
+                        showCategories = false
+                        reloadKey++
+                    }
+                }
                 if (showAbout) {
                     AboutDialog(onDismiss = { showAbout = false })
                 }
@@ -452,6 +661,7 @@ internal fun consumeQuickAddRequestFrom(intent: Intent?): Boolean {
 private enum class AppDestination {
     HOME,
     OVERVIEW,
+    TRENDS,
     ACCOUNTS,
     ADD_ACTIVITY,
     ACTIVITY_HISTORY,
@@ -474,7 +684,7 @@ private fun AppDestination.mainView(activityReturnDestination: AppDestination): 
         AppDestination.EDIT_ACTIVITY,
         -> MainView.HISTORY
 
-        AppDestination.OVERVIEW -> MainView.OVERVIEW
+        AppDestination.OVERVIEW, AppDestination.TRENDS -> MainView.OVERVIEW
 
         AppDestination.ADD_ACTIVITY ->
             if (activityReturnDestination == AppDestination.ACTIVITY_HISTORY) MainView.HISTORY else MainView.HOME
@@ -486,3 +696,44 @@ private fun MainView.toAppDestination(): AppDestination =
         MainView.HISTORY -> AppDestination.ACTIVITY_HISTORY
         MainView.OVERVIEW -> AppDestination.OVERVIEW
     }
+
+@Composable
+private fun reportFilterOptions(
+    loader: OverviewStateLoader,
+    reloadKey: Int,
+    resumeGeneration: Int,
+): ExpenseFilterOptions {
+    val options by produceState(ExpenseFilterOptions(), reloadKey, resumeGeneration) {
+        value =
+            try {
+                loader.loadFilterOptions()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (_: Exception) {
+                ExpenseFilterOptions()
+            }
+    }
+    return options
+}
+
+private fun OneOffActivityDraft.toBundle(): Bundle =
+    Bundle().apply {
+        putString("name", name)
+        putString("amount", amount)
+        putString("account", accountId.value)
+        putString("direction", direction.name)
+        putString("date", date.toString())
+        putString("category", categoryId?.value)
+        putStringArrayList("tags", ArrayList(tags.map(Tag::value)))
+    }
+
+private fun Bundle.toActivityDraft(): OneOffActivityDraft =
+    OneOffActivityDraft(
+        name = checkNotNull(getString("name")),
+        amount = checkNotNull(getString("amount")),
+        accountId = AccountId(checkNotNull(getString("account"))),
+        direction = Direction.valueOf(checkNotNull(getString("direction"))),
+        date = LocalDate.parse(checkNotNull(getString("date"))),
+        categoryId = getString("category")?.let(::CategoryId),
+        tags = getStringArrayList("tags").orEmpty().map(::Tag).toSet(),
+    )

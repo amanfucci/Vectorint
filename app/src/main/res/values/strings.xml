@@ -440,4 +440,25 @@
     <string name="category_icon_extra_bike">Bicycle</string>
     <string name="category_icon_extra_music">Music</string>
     <string name="category_icon_extra_phone">Phone</string>
+    <string name="expenses_only_title">Expenses only</string>
+    <string name="expense_account_required">Add an account to track expenses</string>
+    <string name="expense_account_help">Use accounts to group expenses by payment source.</string>
+    <string name="activity_transaction_date">Transaction date · %1$s</string>
+    <string name="activity_accounted_on">Accounted on %1$s</string>
+    <string name="activity_scheduled_on">Planned for %1$s</string>
+    <string name="activity_plan_next_month">Plan for next month</string>
+    <string name="activity_monthly_recurrence">Monthly recurrence</string>
+    <string name="category_edit_named">Edit %1$s</string>
+    <string name="category_edit_title">Edit category</string>
+    <string name="category_add_child">Add subcategory</string>
+    <string name="category_delete_tree">Delete %1$s and any subcategories? Their activities will move to Other.</string>
+    <string name="history_all_accounts">All accounts</string>
+    <string name="history_week_option">Week of %1$s – %2$s</string>
+    <string name="expense_trend_title">Spending trends</string>
+    <string name="expense_previous_year">Previous year</string>
+    <string name="expense_next_year">Next year</string>
+    <string name="expense_current_year">Current year</string>
+    <string name="expense_trend_point">%1$s · %2$s</string>
+    <string name="overview_slice_selection">%1$s · %2$s (%3$s)</string>
+    <string name="history_date_filter">Date range</string>
 </resources>

@@ -455,4 +455,25 @@
     <string name="category_icon_extra_bike">Bicicleta</string>
     <string name="category_icon_extra_music">Música</string>
     <string name="category_icon_extra_phone">Telefone</string>
+    <string name="expenses_only_title">Apenas despesas</string>
+    <string name="expense_account_required">Adicione uma conta para registar despesas</string>
+    <string name="expense_account_help">Use contas para agrupar despesas por meio de pagamento.</string>
+    <string name="activity_transaction_date">Data da transação · %1$s</string>
+    <string name="activity_accounted_on">Contabilizado em %1$s</string>
+    <string name="activity_scheduled_on">Previsto para %1$s</string>
+    <string name="activity_plan_next_month">Planear para o próximo mês</string>
+    <string name="activity_monthly_recurrence">Repetição mensal</string>
+    <string name="category_edit_named">Editar %1$s</string>
+    <string name="category_edit_title">Editar categoria</string>
+    <string name="category_add_child">Adicionar subcategoria</string>
+    <string name="category_delete_tree">Eliminar %1$s e as suas subcategorias? As respetivas atividades passam para Outros.</string>
+    <string name="history_all_accounts">Todas as contas</string>
+    <string name="history_week_option">Semana de %1$s a %2$s</string>
+    <string name="expense_trend_title">Evolução das despesas</string>
+    <string name="expense_previous_year">Ano anterior</string>
+    <string name="expense_next_year">Próximo ano</string>
+    <string name="expense_current_year">Ano atual</string>
+    <string name="expense_trend_point">%1$s · %2$s</string>
+    <string name="overview_slice_selection">%1$s · %2$s (%3$s)</string>
+    <string name="history_date_filter">Intervalo de datas</string>
 </resources>

@@ -2,7 +2,6 @@ package io.github.kamui2040.vectorint.presentation.activity
 
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.Direction
-import io.github.kamui2040.vectorint.core.PredefinedCategory
 import java.time.LocalDate
 
 internal data class HistoryFilters(
@@ -12,19 +11,21 @@ internal data class HistoryFilters(
     val from: LocalDate? = null,
     val to: LocalDate? = null,
     val tags: Set<String> = emptySet(),
+    val accountKey: String? = null,
 ) {
     val validRange: Boolean
         get() = from == null || to == null || !from.isAfter(to)
 
     fun matches(item: ActivityHistoryItemUi): Boolean {
         if (!validRange) return false
+        if (accountKey != null && item.accountId?.value != accountKey) return false
         if (direction != null && item.direction != direction) return false
         if (categoryKey != null) {
             if (categoryKey.isEmpty()) {
                 if (item.categoryId != null) return false
             } else {
                 val selected = CategoryId(categoryKey)
-                if (item.categoryId != selected && PredefinedCategory.rootId(item.categoryId) != selected) return false
+                if (item.categoryId != selected && item.categoryRootId != selected) return false
             }
         }
         if (!item.tags.containsAll(tags)) return false

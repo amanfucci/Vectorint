@@ -20,6 +20,8 @@ import io.github.kamui2040.vectorint.core.UnsafeReason
 import io.github.kamui2040.vectorint.data.BudgetRepository
 import io.github.kamui2040.vectorint.data.BudgetSnapshot
 import io.github.kamui2040.vectorint.data.RecurringOccurrenceUpdater
+import io.github.kamui2040.vectorint.presentation.activity.ActivityTimingUi
+import io.github.kamui2040.vectorint.presentation.activity.HistoryFilters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -95,22 +97,73 @@ class OverviewStateLoaderTest {
         }
 
     @Test
+    fun overviewAndTrendUseTheSameAccountCategoryAndTagFilters() =
+        runBlocking {
+            val category =
+                CustomCategory(
+                    id = CategoryId("custom_repair"),
+                    name = "Repairs",
+                    icon = CategoryIcon.HOME_REPAIRS,
+                    parentId = PredefinedCategory.HOUSING.id,
+                )
+            val entry = activity("repair", 1_500, Direction.EXPENSE, category.id)
+            val tagged =
+                entry.copy(
+                    tags =
+                        setOf(
+                            io.github.kamui2040.vectorint.core
+                                .Tag("work"),
+                        ),
+                )
+            val loader =
+                loader(
+                    snapshot(tagged, activity("other", 2_000, Direction.EXPENSE, PredefinedCategory.RENT.id)),
+                    customCategories = listOf(category),
+                )
+            val filters =
+                HistoryFilters(
+                    accountKey = tagged.accountId.value,
+                    categoryKey = PredefinedCategory.HOUSING.id.value,
+                    tags = setOf("work"),
+                )
+
+            val overview = loader.load(filters = filters) as OverviewUiState.Ready
+            val trend = loader.loadTrend(2026, filters)
+
+            assertEquals("EUR:1500", overview.totalExpenses)
+            assertEquals(12, trend.size)
+            assertEquals(1_500L, trend[8].minorUnits)
+            assertEquals(0L, trend[7].minorUnits)
+            assertEquals(overview.totalExpenses, trend[8].amount)
+        }
+
+    @Test
     fun categoryDetailsUseTheSameExpensesAsTheParentTotal() =
         runBlocking {
-            val rent = activity("rent", 10_000, Direction.EXPENSE, PredefinedCategory.RENT.id)
-                .copy(name = "Rent", expectedOn = LocalDate.of(2026, 9, 5))
-            val repair = activity("repair", 2_000, Direction.EXPENSE, PredefinedCategory.HOME_REPAIRS.id)
-                .copy(name = "Repair", state = ActivityState.CONFIRMED, bookedAt = Instant.parse("2026-09-10T12:00:00Z"))
-            val direct = activity("direct", 3_000, Direction.EXPENSE, PredefinedCategory.HOUSING.id)
-                .copy(name = "Other housing")
+            val rent =
+                activity("rent", 10_000, Direction.EXPENSE, PredefinedCategory.RENT.id)
+                    .copy(name = "Rent", expectedOn = LocalDate.of(2026, 9, 5))
+            val repair =
+                activity("repair", 2_000, Direction.EXPENSE, PredefinedCategory.HOME_REPAIRS.id)
+                    .copy(name = "Repair", state = ActivityState.CONFIRMED, bookedAt = Instant.parse("2026-09-10T12:00:00Z"))
+            val direct =
+                activity("direct", 3_000, Direction.EXPENSE, PredefinedCategory.HOUSING.id)
+                    .copy(name = "Other housing")
             val income = activity("income", 50_000, Direction.INCOME, PredefinedCategory.RENT.id)
             val state = loader(snapshot(rent, repair, direct, income)).load() as OverviewUiState.Ready
             val slice = state.slices.single()
             assertEquals(PredefinedCategory.HOUSING.id, slice.categoryId)
             assertEquals("EUR:15000", slice.amount)
-            assertEquals(listOf("Repair", "Rent", "Other housing"), slice.activities.map { it.name })
-            assertEquals(listOf("2026-09-10", "2026-09-05", "month:2026-09"), slice.activities.map { it.date })
-            assertEquals(listOf("EUR:2000", "EUR:10000", "EUR:3000"), slice.activities.map { it.amount })
+            assertEquals(listOf("Repair", "Rent", "Other housing"), slice.activities.map { it.historyItem.name })
+            assertEquals(
+                listOf(
+                    ActivityTimingUi.ConfirmedDate("2026-09-10"),
+                    ActivityTimingUi.PlannedDate("2026-09-05"),
+                    ActivityTimingUi.PlannedMonth("month:2026-09"),
+                ),
+                slice.activities.map { it.historyItem.timing },
+            )
+            assertEquals(listOf("EUR:2000", "EUR:10000", "EUR:3000"), slice.activities.map { it.historyItem.amount })
         }
 
     @Test
@@ -268,9 +321,12 @@ class OverviewStateLoaderTest {
         assertEquals(cancellation, thrown)
     }
 
-    private fun loader(snapshot: BudgetSnapshot?): OverviewStateLoader =
+    private fun loader(
+        snapshot: BudgetSnapshot?,
+        customCategories: List<CustomCategory> = emptyList(),
+    ): OverviewStateLoader =
         OverviewStateLoader(
-            budgetRepository = FakeOverviewBudgetRepository(snapshot = snapshot),
+            budgetRepository = FakeOverviewBudgetRepository(snapshot = snapshot, customCategories = customCategories),
             formatter = formatter,
             clock = clock,
         )

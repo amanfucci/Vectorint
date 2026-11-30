@@ -66,6 +66,7 @@ internal fun AccountManagementRoute(
     manager: AccountManager,
     onChanged: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val result by produceState<AccountLoadResult?>(initialValue = null, key1 = loadKey) { value = manager.load() }
@@ -85,6 +86,7 @@ internal fun AccountManagementRoute(
                 AccountManagementReadyRoute(
                     manager = manager,
                     seed = current.seed,
+                    expensesOnly = expensesOnly,
                     onReload = {
                         onChanged()
                         loadKey++
@@ -101,6 +103,7 @@ private fun AccountManagementReadyRoute(
     seed: AccountManagementSeed,
     onReload: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean,
 ) {
     var editingIdValue by rememberSaveable { mutableStateOf<String?>(null) }
     var showForm by rememberSaveable { mutableStateOf(seed.accounts.isEmpty()) }
@@ -170,6 +173,7 @@ private fun AccountManagementReadyRoute(
             AccountForm(
                 nameInput = nameInput,
                 amountInput = amountInput,
+                expensesOnly = expensesOnly,
                 currencyInput = currencyInput,
                 currencyLocked = seed.accounts.isNotEmpty(),
                 included = included,
@@ -200,6 +204,7 @@ private fun AccountManagementReadyRoute(
                             amountInput = amountInput,
                             currencyCodeInput = currencyInput,
                             includeInAvailableNow = included,
+                            expensesOnly = expensesOnly,
                         )
                     }
                 },
@@ -212,13 +217,14 @@ private fun AccountManagementReadyRoute(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = stringResource(R.string.accounts_explanation),
+                text = stringResource(if (expensesOnly) R.string.expense_account_help else R.string.accounts_explanation),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             seed.accounts.forEach { item ->
                 AccountCard(
                     item = item,
+                    expensesOnly = expensesOnly,
                     enabled = !busy,
                     onIncludedChange = { value ->
                         runMutation { manager.setIncluded(item.account.id, value) }
@@ -285,6 +291,7 @@ private fun AccountForm(
     currencyInput: String,
     currencyLocked: Boolean,
     included: Boolean,
+    expensesOnly: Boolean,
     editing: Boolean,
     busy: Boolean,
     issue: AccountMutationResult?,
@@ -301,7 +308,7 @@ private fun AccountForm(
         fontWeight = FontWeight.Bold,
     )
     Text(
-        text = stringResource(R.string.account_setup_explanation),
+        text = stringResource(if (expensesOnly) R.string.expense_account_help else R.string.account_setup_explanation),
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -315,23 +322,25 @@ private fun AccountForm(
         singleLine = true,
         isError = issue == AccountMutationResult.InvalidName || issue == AccountMutationResult.DuplicateName,
     )
-    OutlinedTextField(
-        value = amountInput,
-        onValueChange = onAmountChange,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = !busy,
-        label = { Text(stringResource(R.string.account_current_funds)) },
-        leadingIcon = {
-            AccountBalanceSignButton(
-                amountInput = amountInput,
-                enabled = !busy,
-                onAmountChange = onAmountChange,
-            )
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        singleLine = true,
-        isError = issue == AccountMutationResult.InvalidAmount,
-    )
+    if (!expensesOnly) {
+        OutlinedTextField(
+            value = amountInput,
+            onValueChange = onAmountChange,
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            label = { Text(stringResource(R.string.account_current_funds)) },
+            leadingIcon = {
+                AccountBalanceSignButton(
+                    amountInput = amountInput,
+                    enabled = !busy,
+                    onAmountChange = onAmountChange,
+                )
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            singleLine = true,
+            isError = issue == AccountMutationResult.InvalidAmount,
+        )
+    }
     OutlinedTextField(
         value = currencyInput,
         onValueChange = onCurrencyChange,
@@ -350,12 +359,14 @@ private fun AccountForm(
         singleLine = true,
         isError = issue == AccountMutationResult.InvalidCurrency,
     )
-    AccountInclusionRow(
-        accountName = nameInput.ifBlank { stringResource(R.string.account_unnamed) },
-        included = included,
-        enabled = !busy,
-        onIncludedChange = onIncludedChange,
-    )
+    if (!expensesOnly) {
+        AccountInclusionRow(
+            accountName = nameInput.ifBlank { stringResource(R.string.account_unnamed) },
+            included = included,
+            enabled = !busy,
+            onIncludedChange = onIncludedChange,
+        )
+    }
     accountIssueMessage(issue)?.let { message ->
         Text(
             text = message,
@@ -409,6 +420,7 @@ internal fun toggleAccountBalanceSign(amountInput: String): String =
 @Composable
 private fun AccountCard(
     item: AccountListItemUi,
+    expensesOnly: Boolean,
     enabled: Boolean,
     onIncludedChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -426,14 +438,16 @@ private fun AccountCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(item.account.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        stringResource(
-                            R.string.account_balance_value,
-                            item.amountInput,
-                            item.account.currentFunds.amount.currency.value,
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    if (!expensesOnly) {
+                        Text(
+                            stringResource(
+                                R.string.account_balance_value,
+                                item.amountInput,
+                                item.account.currentFunds.amount.currency.value,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 IconButton(onClick = onEdit, enabled = enabled) {
                     Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.account_edit_named, item.account.name))
@@ -442,12 +456,14 @@ private fun AccountCard(
                     Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.account_delete_named, item.account.name))
                 }
             }
-            AccountInclusionRow(
-                accountName = item.account.name,
-                included = item.account.includeInAvailableNow,
-                enabled = enabled,
-                onIncludedChange = onIncludedChange,
-            )
+            if (!expensesOnly) {
+                AccountInclusionRow(
+                    accountName = item.account.name,
+                    included = item.account.includeInAvailableNow,
+                    enabled = enabled,
+                    onIncludedChange = onIncludedChange,
+                )
+            }
         }
     }
 }

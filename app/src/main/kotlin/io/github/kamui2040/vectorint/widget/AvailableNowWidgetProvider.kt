@@ -18,10 +18,15 @@ import io.github.kamui2040.vectorint.presentation.home.ExpectedIncomeUi
 import io.github.kamui2040.vectorint.presentation.home.HomeStateLoader
 import io.github.kamui2040.vectorint.presentation.home.HomeUiState
 import io.github.kamui2040.vectorint.presentation.home.RegionalHomeValueFormatter
+import io.github.kamui2040.vectorint.presentation.overview.OverviewStateLoader
+import io.github.kamui2040.vectorint.presentation.overview.OverviewUiState
+import io.github.kamui2040.vectorint.presentation.overview.RegionalOverviewValueFormatter
 import io.github.kamui2040.vectorint.presentation.settings.currentAppLanguageSnapshot
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -48,7 +53,7 @@ class AvailableNowWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val snapshot = loadAvailableNowWidgetSnapshot(context)
-        val content = AvailableNowWidgetContent.from(snapshot.state, snapshot.textContext)
+        val content = snapshot.summary
         appWidgetIds.forEach { appWidgetId ->
             appWidgetManager.updateAppWidget(
                 appWidgetId,
@@ -65,22 +70,67 @@ class AvailableNowWidgetProvider : AppWidgetProvider() {
 }
 
 internal data class AvailableNowWidgetSnapshot(
-    val state: HomeUiState,
+    val summary: AvailableNowWidgetContent,
+    val quickAdd: QuickAddAvailableNowWidgetContent,
     val textContext: Context,
 )
 
 internal suspend fun loadAvailableNowWidgetSnapshot(context: Context): AvailableNowWidgetSnapshot {
     val application = context.applicationContext as VectorintApplication
-    val state =
+    val textContext = context.widgetTextContext()
+    val occurrenceUpdater = RecurringOccurrenceCoordinator(application.budgetRepository)
+    val homeLoader =
         HomeStateLoader(
             budgetRepository = application.budgetRepository,
             settingsRepository = application.settingsRepository,
             formatter = RegionalHomeValueFormatter(),
-            occurrenceUpdater = RecurringOccurrenceCoordinator(application.budgetRepository),
-        ).load()
+            occurrenceUpdater = occurrenceUpdater,
+        )
+    val settings =
+        try {
+            application.settingsRepository.settings.first()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            null
+        }
+    if (settings?.expensesOnly == true) {
+        val state =
+            OverviewStateLoader(
+                budgetRepository = application.budgetRepository,
+                formatter = RegionalOverviewValueFormatter(),
+                occurrenceUpdater = occurrenceUpdater,
+            ).load(showZero = true)
+        val value =
+            when (state) {
+                is OverviewUiState.Ready -> state.totalExpenses
+                is OverviewUiState.Empty -> state.total
+                else -> null
+            }
+        val headline = textContext.getString(R.string.overview_total_expenses)
+        val empty = textContext.getString(R.string.widget_empty_value)
+        val details =
+            when {
+                value != null -> ""
+                state is OverviewUiState.NeedsCurrentFunds -> textContext.getString(R.string.expense_account_required)
+                else -> textContext.getString(R.string.widget_amount_unavailable)
+            }
+        return AvailableNowWidgetSnapshot(
+            summary = AvailableNowWidgetContent(state.monthLabel, headline, value ?: empty, details),
+            quickAdd = QuickAddAvailableNowWidgetContent(headline, value ?: empty, value ?: details),
+            textContext = textContext,
+        )
+    }
+    val state =
+        if (settings == null) {
+            HomeUiState.LoadFailed(homeLoader.formatMonth(homeLoader.currentMonth()))
+        } else {
+            homeLoader.load()
+        }
     return AvailableNowWidgetSnapshot(
-        state = state,
-        textContext = context.widgetTextContext(),
+        summary = AvailableNowWidgetContent.from(state, textContext),
+        quickAdd = QuickAddAvailableNowWidgetContent.from(state, textContext),
+        textContext = textContext,
     )
 }
 

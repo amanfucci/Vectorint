@@ -151,6 +151,22 @@ class BackupCoordinatorTest {
             assertEquals(currentSettings.copy(includeExpectedIncome = true), settings.value)
         }
 
+    @Test
+    fun `version seven restore preserves the current expenses only preference`() =
+        runBlocking {
+            val data = FakeDataRepository(oldData)
+            val settings = FakeSettingsRepository(UserSettings(expensesOnly = true))
+            val bytes =
+                newBackupBytes()
+                    .toString(Charsets.UTF_8)
+                    .replace("\"version\":${VectorintBackupContract.VERSION}", "\"version\":7")
+                    .replace(",\"expensesOnly\":false", "")
+                    .toByteArray(Charsets.UTF_8)
+
+            assertEquals(BackupRestoreResult.Restored, coordinator(data, settings).restore(bytes))
+            assertEquals(UserSettings(expensesOnly = true, includeExpectedIncome = true), settings.value)
+        }
+
     private fun String.asLegacyVersion(version: Int): String {
         val accountsStart = indexOf("\"accounts\":[")
         val categoriesStart = indexOf(",\"customCategories\":", startIndex = accountsStart)
@@ -163,6 +179,7 @@ class BackupCoordinatorTest {
         return replaceRange(accountsStart, categoriesStart, "\"currentFunds\":$currentFundsJson")
             .replace("\"version\":${VectorintBackupContract.VERSION}", "\"version\":$version")
             .replace(",\"accountId\":\"legacy-main\"", "")
+            .replace(",\"expensesOnly\":false", "")
     }
 
     @Test

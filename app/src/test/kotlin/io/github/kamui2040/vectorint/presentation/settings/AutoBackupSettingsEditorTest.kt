@@ -17,7 +17,7 @@ import java.time.Instant
 
 class AutoBackupSettingsEditorTest {
     @Test
-    fun `selecting a folder saves it and schedules the first backup`() =
+    fun `selecting a first folder starts daily backups and requests a backup now`() =
         runBlocking {
             val repository = EditorAutoBackupSettingsRepository()
             val work = EditorWorkGateway()
@@ -31,6 +31,8 @@ class AutoBackupSettingsEditorTest {
 
             assertEquals(AutoBackupSettingsSaveResult.Saved, result)
             assertEquals("content://documents/tree/backups", repository.current.configuration.destinationTreeUri)
+            assertEquals(AutoBackupInterval.DAILY, repository.current.configuration.interval)
+            assertEquals(listOf(AutoBackupInterval.DAILY), work.periodicIntervals)
             assertEquals(listOf(0L), work.oneTimeDelays)
         }
 
@@ -73,6 +75,7 @@ private class EditorWorkGateway(
     private val failScheduling: Boolean = false,
 ) : AutoBackupWorkGateway {
     val oneTimeDelays = mutableListOf<Long>()
+    val periodicIntervals = mutableListOf<AutoBackupInterval?>()
 
     override fun enqueueOneTime(delaySeconds: Long) {
         if (failScheduling) throw IOException("synthetic scheduling failure")
@@ -81,6 +84,7 @@ private class EditorWorkGateway(
 
     override fun updatePeriodic(interval: AutoBackupInterval?) {
         if (failScheduling) throw IOException("synthetic scheduling failure")
+        periodicIntervals += interval
     }
 
     override fun cancelOneTime() {

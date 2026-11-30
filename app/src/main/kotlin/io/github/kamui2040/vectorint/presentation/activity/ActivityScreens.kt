@@ -65,6 +65,7 @@ import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.presentation.category.CategoryManager
 import io.github.kamui2040.vectorint.presentation.category.CategorySelector
 import io.github.kamui2040.vectorint.presentation.category.CategorySummary
+import io.github.kamui2040.vectorint.presentation.component.ActivityDateButton
 import io.github.kamui2040.vectorint.presentation.component.InfoHeading
 import io.github.kamui2040.vectorint.presentation.tag.TagEditor
 import io.github.kamui2040.vectorint.presentation.tag.TagSummary
@@ -79,20 +80,23 @@ internal fun ActivityHistoryRoute(
     onActivitySelected: (ActivityId) -> Unit,
     onAddActivity: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val state by
         produceState<ActivityHistoryUiState>(
             initialValue = ActivityHistoryUiState.Loading,
             key1 = loadKey,
+            key2 = expensesOnly,
         ) {
             value = ActivityHistoryUiState.Loading
-            value = loader.load()
+            value = loader.load(expensesOnly)
         }
 
     BackHandler(onBack = onBack)
     ActivityHistoryScreen(
         state = state,
+        expensesOnly = expensesOnly,
         onActivitySelected = onActivitySelected,
         onAddActivity = onAddActivity,
         onRetry = { loadKey++ },
@@ -105,19 +109,23 @@ internal fun ActivityHistoryScreen(
     onActivitySelected: (ActivityId) -> Unit,
     onAddActivity: () -> Unit,
     onRetry: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
+    var accountKey by rememberSaveable { mutableStateOf<String?>(null) }
     var categoryKey by rememberSaveable { mutableStateOf<String?>(null) }
     var directionName by rememberSaveable { mutableStateOf<String?>(null) }
     var fromDate by rememberSaveable { mutableStateOf<String?>(null) }
     var toDate by rememberSaveable { mutableStateOf<String?>(null) }
     var tags by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
-    val filters = HistoryFilters(
-        categoryKey = categoryKey,
-        direction = directionName?.let(Direction::valueOf),
-        from = fromDate?.let(LocalDate::parse),
-        to = toDate?.let(LocalDate::parse),
-        tags = tags.toSet(),
-    )
+    val filters =
+        HistoryFilters(
+            accountKey = accountKey,
+            categoryKey = categoryKey,
+            direction = if (expensesOnly) null else directionName?.let(Direction::valueOf),
+            from = fromDate?.let(LocalDate::parse),
+            to = toDate?.let(LocalDate::parse),
+            tags = tags.toSet(),
+        )
     val screenTitle = stringResource(R.string.activity_history_title)
     Surface(
         modifier =
@@ -194,9 +202,12 @@ internal fun ActivityHistoryScreen(
                     item {
                         HistoryFilterControls(
                             filters = filters,
+                            expensesOnly = expensesOnly,
                             items = state.items,
+                            accounts = state.accounts,
                             customCategories = state.customCategories,
                             onChange = { updated ->
+                                accountKey = updated.accountKey
                                 categoryKey = updated.categoryKey
                                 directionName = updated.direction?.name
                                 fromDate = updated.from?.toString()
@@ -223,6 +234,7 @@ internal fun ActivityHistoryScreen(
                             item = item,
                             customCategories = state.customCategories,
                             onClick = { onActivitySelected(item.id) },
+                            showDirection = !expensesOnly,
                         )
                     }
                 }
@@ -232,10 +244,11 @@ internal fun ActivityHistoryScreen(
 }
 
 @Composable
-private fun ActivityHistoryCard(
+internal fun ActivityHistoryCard(
     item: ActivityHistoryItemUi,
     customCategories: List<CustomCategory>,
     onClick: () -> Unit,
+    showDirection: Boolean = true,
 ) {
     val directionColors = directionColors(item.direction)
     Surface(
@@ -259,11 +272,13 @@ private fun ActivityHistoryCard(
                     fontWeight = FontWeight.SemiBold,
                     color = directionColors.onContainer,
                 )
-                Text(
-                    text = directionLabel(item.direction),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = directionColors.onContainer.copy(alpha = 0.9f),
-                )
+                if (showDirection) {
+                    Text(
+                        text = directionLabel(item.direction),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = directionColors.onContainer.copy(alpha = 0.9f),
+                    )
+                }
                 Text(
                     text = timingLabel(item.timing),
                     style = MaterialTheme.typography.bodyMedium,
@@ -299,6 +314,7 @@ internal fun ActivityEditRoute(
     activityId: ActivityId,
     onChanged: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val result by
@@ -329,6 +345,7 @@ internal fun ActivityEditRoute(
                     editor = editor,
                     categoryManager = categoryManager,
                     seed = current.seed,
+                    expensesOnly = expensesOnly,
                     onChanged = onChanged,
                     onBack = onBack,
                 )
@@ -341,9 +358,11 @@ private fun ActivityEditReadyRoute(
     editor: ActivityEditor,
     categoryManager: CategoryManager,
     seed: ActivityEditSeed,
+    expensesOnly: Boolean,
     onChanged: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var date by rememberSaveable { mutableStateOf(seed.date.toString()) }
     var nameInput by rememberSaveable { mutableStateOf(seed.activity.name) }
     var amountInput by rememberSaveable { mutableStateOf(seed.amountInput) }
     var direction by rememberSaveable { mutableStateOf(seed.activity.direction) }
@@ -377,6 +396,9 @@ private fun ActivityEditReadyRoute(
     BackHandler(enabled = !busy && !showDeleteConfirmation, onBack = onBack)
     ActivityEditScreen(
         seed = seed,
+        expensesOnly = expensesOnly,
+        date = LocalDate.parse(date),
+        onDateChange = { date = it.toString() },
         nameInput = nameInput,
         amountInput = amountInput,
         direction = direction,
@@ -415,6 +437,7 @@ private fun ActivityEditReadyRoute(
                     direction = direction,
                     tags = tags,
                     categoryId = categoryIdValue?.let(::CategoryId),
+                    date = LocalDate.parse(date),
                 )
             }
         },
@@ -427,6 +450,7 @@ private fun ActivityEditReadyRoute(
                     direction = direction,
                     tags = tags,
                     categoryId = categoryIdValue?.let(::CategoryId),
+                    date = LocalDate.parse(date),
                 )
             }
         },
@@ -463,6 +487,9 @@ internal fun ActivityEditScreen(
     onDeleteDismiss: () -> Unit,
     onDeleteConfirm: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    date: LocalDate = seed.date,
+    onDateChange: (LocalDate) -> Unit = {},
 ) {
     ActivityEditScaffold(
         title = stringResource(R.string.activity_edit_title),
@@ -495,43 +522,46 @@ internal fun ActivityEditScreen(
                 issue == ActivityEditIssue.InvalidAmount ||
                     issue == ActivityEditIssue.AmountMustBePositive,
         )
-        Text(
-            text = stringResource(R.string.activity_direction),
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        val expenseColors = directionColors(Direction.EXPENSE)
-        val incomeColors = directionColors(Direction.INCOME)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilterChip(
-                selected = direction == Direction.EXPENSE,
-                onClick = { onDirectionChange(Direction.EXPENSE) },
-                label = { Text(stringResource(R.string.activity_expense)) },
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = expenseColors.container,
-                        selectedLabelColor = expenseColors.onContainer,
-                    ),
+        if (!expensesOnly) {
+            Text(
+                text = stringResource(R.string.activity_direction),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
-            FilterChip(
-                selected = direction == Direction.INCOME,
-                onClick = { onDirectionChange(Direction.INCOME) },
-                label = { Text(stringResource(R.string.activity_income)) },
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = incomeColors.container,
-                        selectedLabelColor = incomeColors.onContainer,
-                    ),
-            )
+            val expenseColors = directionColors(Direction.EXPENSE)
+            val incomeColors = directionColors(Direction.INCOME)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilterChip(
+                    selected = direction == Direction.EXPENSE,
+                    onClick = { onDirectionChange(Direction.EXPENSE) },
+                    label = { Text(stringResource(R.string.activity_expense)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = expenseColors.container,
+                            selectedLabelColor = expenseColors.onContainer,
+                        ),
+                )
+                FilterChip(
+                    selected = direction == Direction.INCOME,
+                    onClick = { onDirectionChange(Direction.INCOME) },
+                    label = { Text(stringResource(R.string.activity_income)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = incomeColors.container,
+                            selectedLabelColor = incomeColors.onContainer,
+                        ),
+                )
+            }
         }
+        ActivityDateButton(date = date, enabled = !busy, onDateChange = onDateChange)
         categoryManager?.let { manager ->
             CategorySelector(
                 selectedCategoryId = categoryId,

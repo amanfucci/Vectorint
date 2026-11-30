@@ -19,6 +19,7 @@ internal data class UserSettings(
     val includeExpectedIncome: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.FOLLOW_SYSTEM,
     val colorPalette: ColorPalette = ColorPalette.ORBIT,
+    val expensesOnly: Boolean = false,
 ) {
     val calculationPolicy: CalculationPolicy
         get() = CalculationPolicy(includeExpectedIncome = includeExpectedIncome)

@@ -128,6 +128,7 @@ internal class VectorintBackupCodec {
 private fun JsonWriter.writeSettings(settings: UserSettings) {
     beginObject()
     name("includeExpectedIncome").value(settings.includeExpectedIncome)
+    name("expensesOnly").value(settings.expensesOnly)
     name("themeMode").value(settings.themeMode.storedValue())
     name("colorPalette").value(settings.colorPalette.storedValue())
     endObject()
@@ -226,6 +227,9 @@ private fun JsonWriter.writeCustomCategory(category: CustomCategory) {
     name("id").value(category.id.value)
     name("name").value(category.name)
     name("icon").value(category.icon.storedValue())
+    name("parentId")
+    category.parentId?.let { value(it.value) } ?: nullValue()
+    name("deleted").value(category.deleted)
     endObject()
 }
 
@@ -334,7 +338,7 @@ private fun JsonReader.readBackup(versionToRead: Int): VectorintBackup {
                 "accounts" -> accounts = readAccounts()
                 "activities" -> activities = readActivities(versionToRead)
                 "recurringItems" -> recurringItems = readRecurringItems(versionToRead)
-                "customCategories" -> customCategories = readCustomCategories()
+                "customCategories" -> customCategories = readCustomCategories(versionToRead)
                 else -> invalid("Unknown backup field: $field")
             }
         }
@@ -367,25 +371,30 @@ private fun JsonReader.readBackup(versionToRead: Int): VectorintBackup {
 }
 
 private fun JsonReader.readSettings(version: Int): UserSettings {
+    var expensesOnly: Boolean? = null
     var includeExpectedIncome: Boolean? = null
     var themeMode: ThemeMode? = null
     var colorPalette: ColorPalette? = null
     val fields =
         readObject { field ->
             when (field) {
+                "expensesOnly" -> expensesOnly = readBooleanValue()
                 "includeExpectedIncome" -> includeExpectedIncome = readBooleanValue()
                 "themeMode" -> themeMode = readThemeMode()
                 "colorPalette" -> colorPalette = readColorPalette()
                 else -> invalid("Unknown settings field: $field")
             }
         }
-    if (version >= 4) {
-        fields.requireExactly(setOf("includeExpectedIncome", "themeMode", "colorPalette"))
-    } else {
-        fields.requireExactly(setOf("includeExpectedIncome"))
-    }
+    fields.requireExactly(
+        buildSet {
+            add("includeExpectedIncome")
+            if (version >= 4) addAll(setOf("themeMode", "colorPalette"))
+            if (version >= 8) add("expensesOnly")
+        },
+    )
     return UserSettings(
         includeExpectedIncome = requireNotNull(includeExpectedIncome),
+        expensesOnly = expensesOnly ?: false,
         themeMode = themeMode ?: ThemeMode.FOLLOW_SYSTEM,
         colorPalette = colorPalette ?: ColorPalette.ORBIT,
     )
@@ -585,13 +594,7 @@ private fun JsonReader.readRecurringItems(version: Int): List<RecurringItem> =
 private fun JsonReader.readRecurringItem(version: Int): RecurringItem =
     when (version) {
         1 -> readLegacyRecurringItem()
-        2,
-        3,
-        4,
-        5,
-        6,
-        VectorintBackupContract.VERSION,
-        -> readCurrentRecurringItem(version)
+        in 2..VectorintBackupContract.VERSION -> readCurrentRecurringItem(version)
 
         else -> invalid("Unsupported backup version")
     }
@@ -955,22 +958,31 @@ private fun JsonReader.readTags(): Set<Tag> {
     return tags.toSet()
 }
 
-private fun JsonReader.readCustomCategories(): List<CustomCategory> =
+private fun JsonReader.readCustomCategories(version: Int): List<CustomCategory> =
     readArray(VectorintBackupContract.MAX_CUSTOM_CATEGORIES, "custom categories") {
         var id: CategoryId? = null
         var name: String? = null
         var icon: CategoryIcon? = null
+        var parentId: CategoryId? = null
+        var deleted = false
         val fields =
             readObject { field ->
                 when (field) {
                     "id" -> id = CategoryId(readStringValue())
                     "name" -> name = readStringValue()
                     "icon" -> icon = readCategoryIcon()
+                    "parentId" -> parentId = readNullable { CategoryId(readStringValue()) }
+                    "deleted" -> deleted = readBooleanValue()
                     else -> invalid("Unknown custom category field: $field")
                 }
             }
-        fields.requireExactly(setOf("id", "name", "icon"))
-        CustomCategory(requireNotNull(id), requireNotNull(name), requireNotNull(icon))
+        val legacyFields = setOf("id", "name", "icon")
+        fields.requireExactly(if (version >= 8) legacyFields + setOf("parentId", "deleted") else legacyFields)
+        val categoryId = requireNotNull(id)
+        if (version < 8 && !categoryId.value.startsWith(CustomCategory.CUSTOM_ID_PREFIX)) {
+            invalid("Legacy custom category ID is invalid")
+        }
+        CustomCategory(categoryId, requireNotNull(name), requireNotNull(icon), parentId, deleted)
     }
 
 private fun JsonReader.readCategoryIcon(): CategoryIcon {

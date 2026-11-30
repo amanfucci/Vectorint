@@ -2,7 +2,8 @@ package io.github.kamui2040.vectorint.backup
 
 import io.github.kamui2040.vectorint.core.Account
 import io.github.kamui2040.vectorint.core.ActivitySource
-import io.github.kamui2040.vectorint.core.PredefinedCategory
+import io.github.kamui2040.vectorint.core.CategoryCatalog
+import io.github.kamui2040.vectorint.core.CategoryId
 import java.util.Locale
 
 internal object VectorintBackupValidator {
@@ -32,6 +33,13 @@ internal object VectorintBackupValidator {
             requireText(account.name, "Account name")
         }
 
+        val catalog = CategoryCatalog(data.customCategories)
+        try {
+            catalog.requireValid()
+        } catch (error: IllegalArgumentException) {
+            throw InvalidVectorintBackup(requireNotNull(error.message))
+        }
+
         val activityIds = data.activities.map { it.id.value }
         requireBackup(activityIds.distinct().size == activityIds.size, "Activity IDs must be unique")
         val recurringIds = data.recurringItems.map { it.id.value }
@@ -41,7 +49,7 @@ internal object VectorintBackupValidator {
             customCategoryIds.distinct().size == customCategoryIds.size,
             "Custom category IDs must be unique",
         )
-        val customCategoryNames = data.customCategories.map { it.name.lowercase(Locale.ROOT) }
+        val customCategoryNames = data.customCategories.filterNot { it.deleted }.map { it.name.lowercase(Locale.ROOT) }
         requireBackup(
             customCategoryNames.distinct().size == customCategoryNames.size,
             "Custom category names must be unique",
@@ -49,10 +57,6 @@ internal object VectorintBackupValidator {
         data.customCategories.forEach { category ->
             requireText(category.id.value, "Custom category ID")
             requireText(category.name, "Custom category name")
-            requireBackup(
-                PredefinedCategory.fromId(category.id) == null,
-                "A custom category cannot replace a predefined category",
-            )
         }
         val occurrenceKeys =
             data.activities.mapNotNull { activity ->
@@ -79,7 +83,7 @@ internal object VectorintBackupValidator {
             requireText(activity.id.value, "Activity ID")
             requireBackup(activity.accountId in accountIds, "Activity account assignment is unknown")
             requireBackup(activity.amount.currency == currency, "Activity currency does not match its account")
-            requireKnownCategory(activity.categoryId, customCategoryIds)
+            requireKnownCategory(activity.categoryId, catalog.ids)
             requireTags(activity.tags.map { it.value })
             (activity.source as? ActivitySource.Recurring)?.let { source ->
                 requireText(source.itemId.value, "Recurring item ID")
@@ -91,7 +95,7 @@ internal object VectorintBackupValidator {
             requireText(item.name, "Recurring item name")
             requireBackup(item.accountId in accountIds, "Recurring account assignment is unknown")
             requireBackup(item.amount.currency == currency, "Recurring currency does not match its account")
-            requireKnownCategory(item.categoryId, customCategoryIds)
+            requireKnownCategory(item.categoryId, catalog.ids)
             requireBackup(
                 item.reminders.remind == null || item.schedule.remindOn != null,
                 "A reminder-date notification requires Remind me on",
@@ -105,12 +109,12 @@ internal object VectorintBackupValidator {
     }
 
     private fun requireKnownCategory(
-        categoryId: io.github.kamui2040.vectorint.core.CategoryId?,
-        customCategoryIds: List<io.github.kamui2040.vectorint.core.CategoryId>,
+        categoryId: CategoryId?,
+        knownCategoryIds: Set<CategoryId>,
     ) {
         if (categoryId == null) return
         requireBackup(
-            PredefinedCategory.fromId(categoryId) != null || categoryId in customCategoryIds,
+            categoryId in knownCategoryIds,
             "Category assignment is unknown",
         )
     }

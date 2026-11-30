@@ -57,17 +57,31 @@ internal class CategoryManager(
     suspend fun create(
         nameInput: String,
         icon: CategoryIcon,
+        parentId: CategoryId? = null,
+        existingId: CategoryId? = null,
     ): CategoryMutationResult {
         val name = nameInput.trim()
         if (name.isEmpty() || name.length > CustomCategory.MAX_NAME_LENGTH) {
             return CategoryMutationResult.InvalidName
         }
         return try {
-            if (budgetRepository.loadCustomCategories().any { it.name.equals(name, ignoreCase = true) }) {
+            if (budgetRepository.loadCustomCategories().any {
+                    !it.deleted &&
+                        it.id != existingId &&
+                        it.name.equals(
+                            name,
+                            ignoreCase = true,
+                        )
+                }
+            ) {
                 CategoryMutationResult.DuplicateName
             } else {
-                val category = CustomCategory(idFactory.create(), name, icon)
-                budgetRepository.createCustomCategory(category)
+                val category = CustomCategory(existingId ?: idFactory.create(), name, icon, parentId)
+                if (existingId == null) {
+                    budgetRepository.createCustomCategory(category)
+                } else if (!budgetRepository.editCategory(category)) {
+                    return CategoryMutationResult.Missing
+                }
                 CategoryMutationResult.Created(category)
             }
         } catch (cancellation: CancellationException) {

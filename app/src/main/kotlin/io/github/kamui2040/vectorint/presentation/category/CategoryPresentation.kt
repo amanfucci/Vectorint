@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.kamui2040.vectorint.R
+import io.github.kamui2040.vectorint.core.CategoryCatalog
 import io.github.kamui2040.vectorint.core.CategoryIcon
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.CustomCategory
@@ -77,19 +78,44 @@ internal fun categoryInfo(
     if (id == null) {
         return CategoryInfo(null, stringResource(R.string.category_other), CategoryIcon.OTHER)
     }
-    PredefinedCategory.fromId(id)?.let { category ->
-        val label = stringResource(category.labelResource())
-        val parent = category.parentId?.let(PredefinedCategory::fromId)
-        val name = if (includeParent && parent != null) {
-            stringResource(R.string.category_path, stringResource(parent.labelResource()), label)
+    val override = customCategories.firstOrNull { it.id == id }
+    val predefined = PredefinedCategory.fromId(id)
+    if (override?.deleted == true || (override == null && predefined == null)) {
+        return CategoryInfo(null, stringResource(R.string.category_other), CategoryIcon.OTHER)
+    }
+    val label = override?.name ?: stringResource(checkNotNull(predefined).labelResource())
+    val icon = override?.icon ?: checkNotNull(predefined).icon
+    val parentId = if (override != null) override.parentId else predefined?.parentId
+    val name =
+        if (includeParent && parentId != null) {
+            val parentName =
+                customCategories.firstOrNull { it.id == parentId }?.name
+                    ?: PredefinedCategory.fromId(parentId)?.let { stringResource(it.labelResource()) }
+            if (parentName == null) label else stringResource(R.string.category_path, parentName, label)
         } else {
             label
         }
-        return CategoryInfo(category.id, name, category.icon)
+    return CategoryInfo(id, name, icon, override ?: CustomCategory(id, label, icon, parentId))
+}
+
+@Composable
+internal fun categoryOptions(
+    customCategories: List<CustomCategory>,
+    parentId: CategoryId? = null,
+): List<CategoryInfo> {
+    val catalog = CategoryCatalog(customCategories)
+    val options = mutableListOf<CategoryInfo>()
+    catalog.ids.forEach { id ->
+        if (catalog.parentId(id) == parentId) {
+            options += categoryInfo(id, customCategories, includeParent = false)
+        }
     }
-    val custom = customCategories.singleOrNull { it.id == id }
-    return custom?.let { CategoryInfo(it.id, it.name, it.icon, it) }
-        ?: CategoryInfo(null, stringResource(R.string.category_other), CategoryIcon.OTHER)
+    val collator =
+        java.text.Collator.getInstance(
+            io.github.kamui2040.vectorint.presentation.format.OsFormatLocaleProvider
+                .currentFormatLocale(),
+        )
+    return options.sortedWith { a, b -> collator.compare(a.name, b.name) }
 }
 
 @Composable

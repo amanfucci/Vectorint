@@ -4,6 +4,7 @@ import io.github.kamui2040.vectorint.core.Account
 import io.github.kamui2040.vectorint.core.AccountId
 import io.github.kamui2040.vectorint.core.CurrencyCode
 import io.github.kamui2040.vectorint.core.CurrentFunds
+import io.github.kamui2040.vectorint.core.Money
 import io.github.kamui2040.vectorint.data.BudgetRepository
 import io.github.kamui2040.vectorint.presentation.entry.EntryMoneyAdapter
 import io.github.kamui2040.vectorint.presentation.format.AmountSignPolicy
@@ -90,6 +91,7 @@ internal class AccountManager(
         amountInput: String,
         currencyCodeInput: String,
         includeInAvailableNow: Boolean,
+        expensesOnly: Boolean = false,
     ): AccountMutationResult {
         val name = nameInput.trim()
         if (name.isEmpty() || name.length > Account.MAX_NAME_LENGTH) return AccountMutationResult.InvalidName
@@ -116,9 +118,13 @@ internal class AccountManager(
                     ?: currencyCodeOrNull(currencyCodeInput)
                     ?: return@mutate AccountMutationResult.InvalidCurrency
             val money =
-                when (val parsed = moneyAdapter.parse(amountInput, currency, AmountSignPolicy.SIGNED)) {
-                    is MoneyInputResult.Accepted -> parsed.money
-                    is MoneyInputResult.Rejected -> return@mutate AccountMutationResult.InvalidAmount
+                if (expensesOnly) {
+                    existing?.currentFunds?.amount ?: Money(0L, currency)
+                } else {
+                    when (val parsed = moneyAdapter.parse(amountInput, currency, AmountSignPolicy.SIGNED)) {
+                        is MoneyInputResult.Accepted -> parsed.money
+                        is MoneyInputResult.Rejected -> return@mutate AccountMutationResult.InvalidAmount
+                    }
                 }
             val currentFunds =
                 if (existing != null && existing.currentFunds.amount == money) {
@@ -131,7 +137,7 @@ internal class AccountManager(
                     id = existingId ?: idFactory.create(),
                     name = name,
                     currentFunds = currentFunds,
-                    includeInAvailableNow = includeInAvailableNow,
+                    includeInAvailableNow = if (expensesOnly) existing?.includeInAvailableNow ?: true else includeInAvailableNow,
                 )
             if (existing == null) {
                 budgetRepository.createAccount(account)

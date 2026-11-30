@@ -1,9 +1,11 @@
 package io.github.kamui2040.vectorint.presentation.activity
 
+import io.github.kamui2040.vectorint.core.AccountId
 import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.CustomCategory
 import io.github.kamui2040.vectorint.core.Direction
+import io.github.kamui2040.vectorint.core.PredefinedCategory
 import java.time.LocalDate
 
 internal sealed interface ActivityHistoryUiState {
@@ -14,6 +16,7 @@ internal sealed interface ActivityHistoryUiState {
     data class Ready(
         val items: List<ActivityHistoryItemUi>,
         val customCategories: List<CustomCategory> = emptyList(),
+        val accounts: Map<String, String> = emptyMap(),
     ) : ActivityHistoryUiState
 
     data object LoadFailed : ActivityHistoryUiState
@@ -30,6 +33,8 @@ internal data class ActivityHistoryItemUi(
     val tags: List<String> = emptyList(),
     val dateStart: LocalDate? = null,
     val dateEnd: LocalDate? = dateStart,
+    val accountId: AccountId? = null,
+    val categoryRootId: CategoryId? = PredefinedCategory.rootId(categoryId),
 )
 
 internal sealed interface ActivityTimingUi {

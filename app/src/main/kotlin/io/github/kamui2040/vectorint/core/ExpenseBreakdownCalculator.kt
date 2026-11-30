@@ -23,6 +23,7 @@ object ExpenseBreakdownCalculator {
         month: BudgetMonth,
         activity: List<ActivityEntry>,
         knownCategoryIds: Set<CategoryId>,
+        categoryRoot: (CategoryId?) -> CategoryId? = PredefinedCategory::rootId,
     ): ExpenseBreakdownResult {
         val reasons =
             buildSet {
@@ -55,7 +56,7 @@ object ExpenseBreakdownCalculator {
                 .filter { it.isOverviewExpense(month) }
                 .forEach { entry ->
                     totalMinorUnits = Math.addExact(totalMinorUnits, entry.amount.minorUnits)
-                    val rootId = PredefinedCategory.rootId(entry.categoryId)
+                    val rootId = categoryRoot(entry.categoryId)
                     totalsByCategory[rootId] =
                         Math.addExact(
                             totalsByCategory[rootId] ?: 0L,

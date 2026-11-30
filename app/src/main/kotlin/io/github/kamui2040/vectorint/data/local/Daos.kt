@@ -22,6 +22,7 @@ import io.github.kamui2040.vectorint.core.RecurringItemId
 import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.data.BudgetSnapshot
 import java.time.Instant
+import java.time.LocalDate
 
 @Dao
 internal abstract class AccountDao {
@@ -110,6 +111,13 @@ internal abstract class ActivityDao {
     @Query("SELECT * FROM activities ORDER BY id")
     abstract fun loadRecords(): List<ActivityRecord>
 
+    @Transaction
+    @Query(
+        """SELECT * FROM activities
+            WHERE state = 'planned' AND recurring_item_id IS NOT NULL AND expected_on_epoch_day <= :today""",
+    )
+    abstract fun loadDueRecurringRecords(today: Long): List<ActivityRecord>
+
     @Query("DELETE FROM activities WHERE id = :activityId")
     abstract fun deleteEntity(activityId: String)
 
@@ -141,7 +149,10 @@ internal abstract class ActivityDao {
     }
 
     @Transaction
-    open fun ensureRecurringOccurrences(activities: List<ActivityEntry>): List<ActivityEntry> =
+    open fun ensureRecurringOccurrences(
+        activities: List<ActivityEntry>,
+        today: LocalDate? = null,
+    ): List<ActivityEntry> =
         activities.map { activity ->
             val source =
                 activity.source as? ActivitySource.Recurring
@@ -149,7 +160,9 @@ internal abstract class ActivityDao {
             val stored = loadRecurringRecord(source.itemId.value, source.occurrenceKey)?.toDomain()
             when {
                 stored == null -> activity.also(::create)
-                stored.state == ActivityState.PLANNED && activity.state == ActivityState.CONFIRMED -> {
+                stored.state == ActivityState.PLANNED &&
+                    activity.state == ActivityState.CONFIRMED &&
+                    (today == null || stored.expectedOn?.isAfter(today) != true) -> {
                     stored.confirm(requireNotNull(activity.bookedAt)).also(::save)
                 }
 
@@ -337,11 +350,11 @@ internal abstract class CustomCategoryDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract fun insertEntity(entity: CustomCategoryEntity)
 
+    @Upsert
+    abstract fun saveEntity(entity: CustomCategoryEntity)
+
     @Query("SELECT * FROM custom_categories ORDER BY name COLLATE NOCASE, name, id")
     abstract fun loadEntities(): List<CustomCategoryEntity>
-
-    @Query("SELECT EXISTS(SELECT 1 FROM custom_categories WHERE id = :categoryId)")
-    abstract fun entityExists(categoryId: String): Boolean
 
     @Query("DELETE FROM custom_categories WHERE id = :categoryId")
     abstract fun deleteEntity(categoryId: String): Int
@@ -357,13 +370,17 @@ internal abstract class CustomCategoryDao {
 
     fun create(category: CustomCategory) = insertEntity(category.toEntity())
 
+    fun clearAssignments(id: CategoryId) {
+        clearActivityAssignments(id.value)
+        clearRecurringAssignments(id.value)
+    }
+
     fun loadAll(): List<CustomCategory> = loadEntities().map(CustomCategoryEntity::toDomain)
 
     @Transaction
     open fun delete(categoryId: CategoryId): Boolean {
         if (deleteEntity(categoryId.value) != 1) return false
-        clearActivityAssignments(categoryId.value)
-        clearRecurringAssignments(categoryId.value)
+        clearAssignments(categoryId)
         return true
     }
 }

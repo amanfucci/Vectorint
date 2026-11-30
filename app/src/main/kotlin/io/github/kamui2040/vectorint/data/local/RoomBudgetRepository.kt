@@ -4,6 +4,11 @@ import io.github.kamui2040.vectorint.core.Account
 import io.github.kamui2040.vectorint.core.AccountId
 import io.github.kamui2040.vectorint.core.ActivityEntry
 import io.github.kamui2040.vectorint.core.ActivityId
+import io.github.kamui2040.vectorint.core.ActivitySource
+import io.github.kamui2040.vectorint.core.ActivityState
+import io.github.kamui2040.vectorint.core.BudgetMonth
+import io.github.kamui2040.vectorint.core.BudgetMonthAssignment
+import io.github.kamui2040.vectorint.core.CategoryCatalog
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.CustomCategory
 import io.github.kamui2040.vectorint.core.Direction
@@ -21,6 +26,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
 
 internal class RoomBudgetRepository(
     private val database: VectorintDatabase,
@@ -86,6 +94,50 @@ internal class RoomBudgetRepository(
             database.activityDao().updateDetails(activityId, name, direction, amount, categoryId, tags)
         }
 
+    override suspend fun updateActivityDateAndDetails(
+        activityId: ActivityId,
+        name: String,
+        direction: Direction,
+        amount: Money,
+        tags: Set<Tag>,
+        categoryId: CategoryId?,
+        date: LocalDate,
+        dateInstant: Instant,
+        confirm: Boolean,
+    ): ActivityEntry? =
+        mutateIfChanged({ it != null }) {
+            val dao = database.activityDao()
+            val activity = dao.load(activityId) ?: return@mutateIfChanged null
+            requireKnownCategory(categoryId)
+            requireKnownAccount(activity.accountId, amount)
+            val confirmed = confirm || activity.state == ActivityState.CONFIRMED
+            val recurring =
+                (activity.source as? ActivitySource.Recurring)?.let {
+                    database.recurringItemDao().load(it.itemId)
+                }
+            val month = YearMonth.from(date)
+            val budgetMonth =
+                if (recurring?.schedule?.countsToward == BudgetMonthAssignment.FOLLOWING_MONTH) {
+                    BudgetMonth(month.plusMonths(1))
+                } else {
+                    BudgetMonth(month)
+                }
+            val updated =
+                activity.copy(
+                    name = name,
+                    direction = direction,
+                    amount = amount,
+                    tags = tags,
+                    categoryId = categoryId,
+                    budgetMonth = budgetMonth,
+                    state = if (confirmed) ActivityState.CONFIRMED else ActivityState.PLANNED,
+                    expectedOn = if (activity.state == ActivityState.CONFIRMED) activity.expectedOn else date,
+                    bookedAt = dateInstant.takeIf { confirmed },
+                )
+            check(dao.update(updated)) { "Stored activity disappeared during date update" }
+            updated
+        }
+
     override suspend fun confirmActivity(
         activityId: ActivityId,
         bookedAt: Instant,
@@ -143,18 +195,106 @@ internal class RoomBudgetRepository(
             database.activityDao().ensureRecurringOccurrences(activities)
         }
 
+    override suspend fun reconcileRecurringOccurrences(
+        activities: List<ActivityEntry>,
+        automaticallyConfirmedItems: Set<RecurringItemId>,
+        today: LocalDate,
+        zone: ZoneId,
+    ): List<ActivityEntry> {
+        val result =
+            mutateIfChanged<Pair<List<ActivityEntry>, Boolean>>({ it.second }) {
+                val dao = database.activityDao()
+                val definitions = database.recurringItemDao().loadAll().associateBy(RecurringItem::id)
+                val due =
+                    dao.loadDueRecurringRecords(today.toEpochDay()).map(ActivityRecord::toDomain).filter { entry ->
+                        val source = entry.source as ActivitySource.Recurring
+                        source.itemId in automaticallyConfirmedItems &&
+                            definitions[source.itemId]?.schedule?.requireManualConfirmation == false
+                    }
+                val posted =
+                    due.map { entry ->
+                        val bookedAt = checkNotNull(entry.expectedOn).atStartOfDay(zone).toInstant()
+                        entry.confirm(bookedAt).also { check(dao.update(it)) }
+                    }
+                val catalog = CategoryCatalog(database.customCategoryDao().loadAll())
+                val validOccurrences =
+                    activities.filter { entry ->
+                        val source = entry.source as ActivitySource.Recurring
+                        source.itemId in definitions && (entry.categoryId == null || entry.categoryId in catalog.ids)
+                    }
+                validOccurrences.forEach { requireKnownAccount(it.accountId, it.amount) }
+                val prior =
+                    validOccurrences.map { entry ->
+                        val source = entry.source as ActivitySource.Recurring
+                        dao.loadRecurringRecord(source.itemId.value, source.occurrenceKey)?.toDomain()
+                    }
+                val updated = dao.ensureRecurringOccurrences(validOccurrences, today)
+                (updated + posted).distinctBy(ActivityEntry::id) to (posted.isNotEmpty() || prior != updated)
+            }
+        return result.first
+    }
+
+    suspend fun materializePreview(preview: ActivityEntry): ActivityEntry =
+        mutateIfChanged<Pair<ActivityEntry, Boolean>>({ it.second }) {
+            val source = preview.source as ActivitySource.Recurring
+            val dao = database.activityDao()
+            val prior = dao.loadRecurringRecord(source.itemId.value, source.occurrenceKey)?.toDomain()
+            if (prior != null) return@mutateIfChanged prior to false
+            require(database.recurringItemDao().loadAll().any { it.id == source.itemId })
+            requireKnownCategory(preview.categoryId)
+            requireKnownAccount(preview.accountId, preview.amount)
+            dao.create(preview)
+            preview to true
+        }.first
+
     override suspend fun loadCustomCategories(): List<CustomCategory> = onDatabaseThread { database.customCategoryDao().loadAll() }
 
-    override suspend fun createCustomCategory(category: CustomCategory) = mutate { database.customCategoryDao().create(category) }
+    override suspend fun createCustomCategory(category: CustomCategory) =
+        mutate {
+            val dao = database.customCategoryDao()
+            val categories = dao.loadAll()
+            require(PredefinedCategory.fromId(category.id) == null && categories.none { it.id == category.id })
+            validateCategoryEdit(categories, category)
+            dao.create(category)
+        }
+
+    override suspend fun editCategory(category: CustomCategory): Boolean =
+        mutateIfChanged({ it }) {
+            val dao = database.customCategoryDao()
+            val categories = dao.loadAll()
+            if (category.id !in CategoryCatalog(categories).ids) return@mutateIfChanged false
+            validateCategoryEdit(categories, category)
+            dao.saveEntity(category.toEntity())
+            true
+        }
 
     override suspend fun deleteCustomCategory(categoryId: CategoryId): Boolean =
         mutateIfChanged({ it }) {
-            if (PredefinedCategory.fromId(categoryId) != null) {
-                false
-            } else {
-                database.customCategoryDao().delete(categoryId)
+            val dao = database.customCategoryDao()
+            val catalog = CategoryCatalog(dao.loadAll())
+            if (categoryId !in catalog.ids) return@mutateIfChanged false
+            val affected = catalog.ids.filter { it == categoryId || catalog.parentId(it) == categoryId }
+            affected.forEach { id ->
+                val predefined = PredefinedCategory.fromId(id)
+                if (predefined == null) {
+                    check(dao.delete(id))
+                } else {
+                    dao.saveEntity(CustomCategory(id, id.value, predefined.icon, predefined.parentId, deleted = true).toEntity())
+                    dao.clearAssignments(id)
+                }
             }
+            true
         }
+
+    private fun validateCategoryEdit(
+        categories: List<CustomCategory>,
+        category: CustomCategory,
+    ) {
+        require(!category.deleted)
+        val others = categories.filterNot { it.id == category.id }
+        require(others.none { !it.deleted && it.name.equals(category.name, ignoreCase = true) })
+        CategoryCatalog(others + category).requireValid()
+    }
 
     override suspend fun loadBackupData(): BackupData =
         onDatabaseThread {
@@ -188,8 +328,8 @@ internal class RoomBudgetRepository(
     }
 
     private fun requireKnownCategory(categoryId: CategoryId?) {
-        if (categoryId == null || PredefinedCategory.fromId(categoryId) != null) return
-        require(database.customCategoryDao().entityExists(categoryId.value)) {
+        if (categoryId == null) return
+        require(categoryId in CategoryCatalog(database.customCategoryDao().loadAll()).ids) {
             "Category assignment is unknown"
         }
     }
@@ -245,12 +385,20 @@ internal class RoomBudgetRepository(
     }
 
     private fun requireKnownCategoryAssignments(data: BackupData) {
-        val customIds = data.customCategories.map(CustomCategory::id).toSet()
-        require(customIds.size == data.customCategories.size) { "Custom category IDs must be unique" }
+        val catalog = CategoryCatalog(data.customCategories)
+        require(
+            data.customCategories
+                .map(CustomCategory::id)
+                .toSet()
+                .size == data.customCategories.size,
+        )
+        catalog.requireValid()
+        val customNames = data.customCategories.filterNot { it.deleted }.map { it.name.lowercase(java.util.Locale.ROOT) }
+        require(customNames.distinct().size == customNames.size) { "Category names must be unique" }
         (data.activities.map(ActivityEntry::categoryId) + data.recurringItems.map(RecurringItem::categoryId))
             .filterNotNull()
             .forEach { categoryId ->
-                require(PredefinedCategory.fromId(categoryId) != null || categoryId in customIds) {
+                require(categoryId in catalog.ids) {
                     "Category assignment is unknown"
                 }
             }
@@ -258,10 +406,11 @@ internal class RoomBudgetRepository(
 
     private suspend fun <T> onDatabaseThread(block: () -> T): T = withContext(ioDispatcher) { block() }
 
-    private suspend fun <T> mutate(block: () -> T): T = onDatabaseThread(block).also { onDataChanged() }
+    private suspend fun <T> mutate(block: () -> T): T =
+        onDatabaseThread { database.runInTransaction<T> { block() } }.also { onDataChanged() }
 
     private suspend fun <T> mutateIfChanged(
         changed: (T) -> Boolean,
         block: () -> T,
-    ): T = onDatabaseThread(block).also { result -> if (changed(result)) onDataChanged() }
+    ): T = onDatabaseThread { database.runInTransaction<T> { block() } }.also { result -> if (changed(result)) onDataChanged() }
 }

@@ -236,12 +236,16 @@ internal fun CustomCategory.toEntity(): CustomCategoryEntity =
         id = id.value,
         name = name,
         icon = icon.name.lowercase(),
+        parentId = parentId?.value,
+        deleted = deleted,
     )
 
 internal fun CustomCategoryEntity.toDomain(): CustomCategory =
     CustomCategory(
         id = CategoryId(id),
         name = name,
+        parentId = parentId?.let(::CategoryId),
+        deleted = deleted,
         icon =
             CategoryIcon.entries.singleOrNull { it.name.equals(icon, ignoreCase = true) }
                 ?: error("Unknown stored category icon: $icon"),

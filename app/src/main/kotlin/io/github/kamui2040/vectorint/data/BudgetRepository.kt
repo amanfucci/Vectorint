@@ -14,6 +14,7 @@ import io.github.kamui2040.vectorint.core.RecurringItemId
 import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.core.asLegacyDefaultAccount
 import java.time.Instant
+import java.time.LocalDate
 
 internal data class BudgetSnapshot(
     val accounts: List<Account>,
@@ -53,6 +54,18 @@ internal interface BudgetRepository {
         categoryId: CategoryId? = null,
     ): ActivityEntry?
 
+    suspend fun updateActivityDateAndDetails(
+        activityId: ActivityId,
+        name: String,
+        direction: Direction,
+        amount: Money,
+        tags: Set<Tag>,
+        categoryId: CategoryId?,
+        date: LocalDate,
+        dateInstant: Instant,
+        confirm: Boolean,
+    ): ActivityEntry? = error("Activity date updates are not implemented")
+
     suspend fun confirmActivity(
         activityId: ActivityId,
         bookedAt: Instant,
@@ -86,6 +99,8 @@ internal interface BudgetRepository {
     suspend fun loadCustomCategories(): List<CustomCategory>
 
     suspend fun createCustomCategory(category: CustomCategory)
+
+    suspend fun editCategory(category: CustomCategory): Boolean = error("Category editing is not implemented")
 
     suspend fun deleteCustomCategory(categoryId: CategoryId): Boolean
 }

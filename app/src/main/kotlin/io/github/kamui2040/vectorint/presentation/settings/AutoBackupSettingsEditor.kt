@@ -1,6 +1,7 @@
 package io.github.kamui2040.vectorint.presentation.settings
 
 import io.github.kamui2040.vectorint.backup.AutoBackupConfiguration
+import io.github.kamui2040.vectorint.backup.AutoBackupInterval
 import io.github.kamui2040.vectorint.backup.AutoBackupScheduler
 import io.github.kamui2040.vectorint.backup.AutoBackupSettingsRepository
 import io.github.kamui2040.vectorint.backup.AutoBackupState
@@ -58,7 +59,16 @@ internal class AutoBackupSettingsEditor(
         current: AutoBackupConfiguration,
         treeUri: String,
     ): AutoBackupSettingsSaveResult {
-        val updated = current.copy(destinationTreeUri = treeUri)
+        val updated =
+            current.copy(
+                destinationTreeUri = treeUri,
+                interval =
+                    if (!current.hasDestination && current.interval == AutoBackupInterval.NEVER) {
+                        AutoBackupInterval.DAILY
+                    } else {
+                        current.interval
+                    },
+            )
         return when (val saved = save(updated)) {
             AutoBackupSettingsSaveResult.Saved ->
                 try {

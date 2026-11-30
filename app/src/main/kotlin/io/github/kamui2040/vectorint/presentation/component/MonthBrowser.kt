@@ -29,6 +29,9 @@ internal fun MonthBrowser(
     onNextMonth: () -> Unit,
     onCurrentMonth: () -> Unit,
     modifier: Modifier = Modifier,
+    previousLabel: String = stringResource(R.string.home_previous_month),
+    nextLabel: String = stringResource(R.string.home_next_month),
+    currentLabel: String = stringResource(R.string.home_current_month),
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(
@@ -63,7 +66,7 @@ internal fun MonthBrowser(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(onClick = onPreviousMonth) {
-                            Text(stringResource(R.string.home_previous_month))
+                            Text(previousLabel)
                         }
                         Text(
                             text = monthLabel,
@@ -71,7 +74,7 @@ internal fun MonthBrowser(
                             fontWeight = FontWeight.SemiBold,
                         )
                         TextButton(onClick = onNextMonth) {
-                            Text(stringResource(R.string.home_next_month))
+                            Text(nextLabel)
                         }
                     }
                     if (!selectedMonthIsCurrent) {
@@ -79,7 +82,7 @@ internal fun MonthBrowser(
                             onClick = onCurrentMonth,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         ) {
-                            Text(stringResource(R.string.home_current_month))
+                            Text(currentLabel)
                         }
                     }
                 }

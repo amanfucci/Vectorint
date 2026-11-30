@@ -123,9 +123,14 @@ data class CustomCategory(
     val id: CategoryId,
     val name: String,
     val icon: CategoryIcon,
+    val parentId: CategoryId? = null,
+    val deleted: Boolean = false,
 ) {
     init {
-        require(id.value.startsWith(CUSTOM_ID_PREFIX)) { "Custom category ID must use the custom prefix" }
+        val predefined = PredefinedCategory.fromId(id)
+        require(predefined != null || id.value.startsWith(CUSTOM_ID_PREFIX)) { "Category ID is unknown" }
+        require(!deleted || predefined != null) { "Only predefined categories need deletion records" }
+        require(parentId != id) { "A category cannot be its own parent" }
         require(name.isNotBlank()) { "Custom category name must not be blank" }
         require(name == name.trim()) { "Custom category name must not have surrounding whitespace" }
         require(name.length <= MAX_NAME_LENGTH) { "Custom category name is too long" }
@@ -134,5 +139,28 @@ data class CustomCategory(
     companion object {
         const val CUSTOM_ID_PREFIX = "custom_"
         const val MAX_NAME_LENGTH = 80
+    }
+}
+
+internal class CategoryCatalog(
+    categories: List<CustomCategory>,
+) {
+    private val overrides = categories.associateBy(CustomCategory::id)
+    private val defaults = PredefinedCategory.entries.associateBy(PredefinedCategory::id)
+
+    val ids: Set<CategoryId> =
+        (defaults.keys + overrides.keys).filterTo(linkedSetOf()) { overrides[it]?.deleted != true }
+
+    fun parentId(id: CategoryId): CategoryId? = overrides[id]?.let { return it.parentId } ?: defaults[id]?.parentId
+
+    fun rootId(id: CategoryId?): CategoryId? = id?.takeIf { it in ids }?.let { parentId(it) ?: it }
+
+    fun requireValid() {
+        require(
+            ids.all { id ->
+                val parent = parentId(id)
+                parent == null || (parent in ids && parentId(parent) == null)
+            },
+        ) { "Each subcategory must belong to an existing top-level category" }
     }
 }
