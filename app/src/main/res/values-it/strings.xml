@@ -475,4 +475,10 @@
     <string name="expense_trend_point">%1$s · %2$s</string>
     <string name="overview_slice_selection">%1$s · %2$s (%3$s)</string>
     <string name="history_date_filter">Intervallo di date</string>
+    <string name="tags_existing">Tag esistenti</string>
+    <string name="overview_export_pdf">Salva PDF mensile</string>
+    <string name="overview_report_title">Report mensile delle spese</string>
+    <string name="overview_pdf_working">Preparazione del PDF…</string>
+    <string name="overview_pdf_saved">PDF mensile salvato.</string>
+    <string name="overview_pdf_failed">Impossibile salvare il PDF mensile. Riprova.</string>
 </resources>

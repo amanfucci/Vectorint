@@ -57,6 +57,15 @@ internal class RoomBudgetRepository(
 
     override suspend fun loadActivities(): List<ActivityEntry> = onDatabaseThread { database.activityDao().loadAll() }
 
+    override suspend fun loadAssignedTags(): Set<Tag> =
+        onDatabaseThread {
+            database
+                .tagDao()
+                .loadAssignedNames()
+                .map(::Tag)
+                .toSet()
+        }
+
     override suspend fun loadActivity(activityId: ActivityId): ActivityEntry? = onDatabaseThread { database.activityDao().load(activityId) }
 
     override suspend fun createActivity(activity: ActivityEntry) =

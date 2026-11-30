@@ -459,4 +459,10 @@
     <string name="expense_trend_point">%1$s · %2$s</string>
     <string name="overview_slice_selection">%1$s · %2$s (%3$s)</string>
     <string name="history_date_filter">Zeitraum</string>
+    <string name="tags_existing">Vorhandene Tags</string>
+    <string name="overview_export_pdf">Monatsbericht als PDF speichern</string>
+    <string name="overview_report_title">Monatlicher Ausgabenbericht</string>
+    <string name="overview_pdf_working">PDF wird vorbereitet…</string>
+    <string name="overview_pdf_saved">Monatsbericht als PDF gespeichert.</string>
+    <string name="overview_pdf_failed">Das PDF konnte nicht gespeichert werden. Versuch es erneut.</string>
 </resources>

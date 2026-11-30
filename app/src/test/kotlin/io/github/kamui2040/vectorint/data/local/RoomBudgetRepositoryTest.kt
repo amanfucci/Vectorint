@@ -136,6 +136,18 @@ class RoomBudgetRepositoryTest {
         }
 
     @Test
+    fun `existing tag suggestions deduplicate current activity and recurring assignments`() =
+        runBlocking {
+            val activity = plannedExpense("groceries", 1_500).copy(tags = setOf(Tag("food"), Tag("shared")))
+            repository.createActivity(activity)
+            repository.createRecurringItem(recurringExpense("renewal", 2_000).copy(tags = setOf(Tag("annual"), Tag("shared"))))
+
+            assertEquals(setOf(Tag("food"), Tag("annual"), Tag("shared")), repository.loadAssignedTags())
+            repository.deleteActivity(activity.id)
+            assertEquals(setOf(Tag("annual"), Tag("shared")), repository.loadAssignedTags())
+        }
+
+    @Test
     fun `custom category deletion keeps financial records and moves them to Other`() =
         runBlocking {
             val category =

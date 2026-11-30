@@ -341,6 +341,9 @@ internal abstract class RecurringItemDao {
 
 @Dao
 internal abstract class TagDao {
+    @Query("SELECT tag_name FROM activity_tags UNION SELECT tag_name FROM recurring_item_tags")
+    abstract fun loadAssignedNames(): List<String>
+
     @Query("DELETE FROM tags")
     abstract fun clear()
 }

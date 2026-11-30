@@ -37,6 +37,8 @@ internal interface BudgetRepository {
 
     suspend fun loadActivities(): List<ActivityEntry>
 
+    suspend fun loadAssignedTags(): Set<Tag> = (loadActivities().flatMap { it.tags } + loadRecurringItems().flatMap { it.tags }).toSet()
+
     suspend fun loadActivity(activityId: ActivityId): ActivityEntry?
 
     suspend fun createActivity(activity: ActivityEntry)

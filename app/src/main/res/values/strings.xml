@@ -461,4 +461,10 @@
     <string name="expense_trend_point">%1$s · %2$s</string>
     <string name="overview_slice_selection">%1$s · %2$s (%3$s)</string>
     <string name="history_date_filter">Date range</string>
+    <string name="tags_existing">Existing tags</string>
+    <string name="overview_export_pdf">Save monthly PDF</string>
+    <string name="overview_report_title">Monthly expense report</string>
+    <string name="overview_pdf_working">Preparing PDF…</string>
+    <string name="overview_pdf_saved">Monthly PDF saved.</string>
+    <string name="overview_pdf_failed">Couldn’t save the monthly PDF. Try again.</string>
 </resources>

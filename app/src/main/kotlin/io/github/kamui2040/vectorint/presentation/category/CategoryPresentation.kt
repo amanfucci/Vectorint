@@ -1,5 +1,6 @@
 package io.github.kamui2040.vectorint.presentation.category
 
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
@@ -53,7 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
 import io.github.kamui2040.vectorint.R
 import io.github.kamui2040.vectorint.core.CategoryCatalog
@@ -74,24 +75,31 @@ internal fun categoryInfo(
     id: CategoryId?,
     customCategories: List<CustomCategory>,
     includeParent: Boolean = true,
+): CategoryInfo = categoryInfo(LocalResources.current, id, customCategories, includeParent)
+
+internal fun categoryInfo(
+    resources: Resources,
+    id: CategoryId?,
+    customCategories: List<CustomCategory>,
+    includeParent: Boolean = true,
 ): CategoryInfo {
     if (id == null) {
-        return CategoryInfo(null, stringResource(R.string.category_other), CategoryIcon.OTHER)
+        return CategoryInfo(null, resources.getString(R.string.category_other), CategoryIcon.OTHER)
     }
     val override = customCategories.firstOrNull { it.id == id }
     val predefined = PredefinedCategory.fromId(id)
     if (override?.deleted == true || (override == null && predefined == null)) {
-        return CategoryInfo(null, stringResource(R.string.category_other), CategoryIcon.OTHER)
+        return CategoryInfo(null, resources.getString(R.string.category_other), CategoryIcon.OTHER)
     }
-    val label = override?.name ?: stringResource(checkNotNull(predefined).labelResource())
+    val label = override?.name ?: resources.getString(checkNotNull(predefined).labelResource())
     val icon = override?.icon ?: checkNotNull(predefined).icon
     val parentId = if (override != null) override.parentId else predefined?.parentId
     val name =
         if (includeParent && parentId != null) {
             val parentName =
                 customCategories.firstOrNull { it.id == parentId }?.name
-                    ?: PredefinedCategory.fromId(parentId)?.let { stringResource(it.labelResource()) }
-            if (parentName == null) label else stringResource(R.string.category_path, parentName, label)
+                    ?: PredefinedCategory.fromId(parentId)?.let { resources.getString(it.labelResource()) }
+            if (parentName == null) label else resources.getString(R.string.category_path, parentName, label)
         } else {
             label
         }

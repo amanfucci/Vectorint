@@ -58,6 +58,7 @@ internal sealed interface OverviewUiState {
     data class Empty(
         override val monthLabel: String,
         val total: String? = null,
+        val filteredAccountName: String? = null,
     ) : OverviewUiState
 
     data class Ready(
@@ -65,6 +66,7 @@ internal sealed interface OverviewUiState {
         val totalExpenses: String,
         val slices: List<OverviewSliceUi>,
         val customCategories: List<CustomCategory>,
+        val filteredAccountName: String? = null,
     ) : OverviewUiState
 
     data class Unsafe(
@@ -152,6 +154,7 @@ internal class OverviewStateLoader(
         val catalog = CategoryCatalog(customCategories)
         val storedIds = initialSnapshot.activities.mapTo(hashSetOf(), ActivityEntry::id)
         val accounts = initialSnapshot.accounts.associateBy(Account::id)
+        val filteredAccountName = initialSnapshot.accounts.firstOrNull { it.id.value == filters.accountKey }?.name
         val matchingActivities = activities.filter { filters.matchesExpense(it, catalog) }
 
         return when (
@@ -166,7 +169,11 @@ internal class OverviewStateLoader(
         ) {
             is ExpenseBreakdownResult.Summary -> {
                 if (result.total.minorUnits == 0L) {
-                    OverviewUiState.Empty(monthLabel, result.total.takeIf { showZero }?.let(formatter::formatMoney))
+                    OverviewUiState.Empty(
+                        monthLabel,
+                        result.total.takeIf { showZero }?.let(formatter::formatMoney),
+                        filteredAccountName,
+                    )
                 } else {
                     val detailsByCategory =
                         matchingActivities
@@ -206,6 +213,7 @@ internal class OverviewStateLoader(
                                 )
                             },
                         customCategories = customCategories,
+                        filteredAccountName = filteredAccountName,
                     )
                 }
             }

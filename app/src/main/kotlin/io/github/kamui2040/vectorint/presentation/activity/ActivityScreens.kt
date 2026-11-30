@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -368,6 +369,7 @@ private fun ActivityEditReadyRoute(
     var direction by rememberSaveable { mutableStateOf(seed.activity.direction) }
     var categoryIdValue by rememberSaveable { mutableStateOf(seed.activity.categoryId?.value) }
     var tags by rememberTagState(seed.activity.tags)
+    val existingTags by produceState(emptySet<Tag>(), editor) { value = editor.loadExistingTags() }
     var issue by remember { mutableStateOf<ActivityEditIssue?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -407,6 +409,7 @@ private fun ActivityEditReadyRoute(
         categoryId = categoryIdValue?.let(::CategoryId),
         categoryManager = categoryManager,
         tags = tags,
+        existingTags = existingTags,
         showDeleteConfirmation = showDeleteConfirmation,
         onNameChange = {
             nameInput = it
@@ -475,6 +478,7 @@ internal fun ActivityEditScreen(
     categoryId: CategoryId? = seed.activity.categoryId,
     categoryManager: CategoryManager? = null,
     tags: Set<Tag> = seed.activity.tags,
+    existingTags: Set<Tag> = emptySet(),
     showDeleteConfirmation: Boolean,
     onNameChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
@@ -572,6 +576,7 @@ internal fun ActivityEditScreen(
         }
         TagEditor(
             tags = tags,
+            existingTags = existingTags,
             enabled = !busy,
             onTagsChange = onTagsChange,
         )
@@ -809,14 +814,4 @@ private fun statusLabel(timing: ActivityTimingUi): String =
     )
 
 @Composable
-private fun timingLabel(timing: ActivityTimingUi): String =
-    when (timing) {
-        is ActivityTimingUi.ConfirmedDate ->
-            stringResource(R.string.activity_timing_confirmed, timing.date)
-
-        is ActivityTimingUi.PlannedDate ->
-            stringResource(R.string.activity_timing_planned_date, timing.date)
-
-        is ActivityTimingUi.PlannedMonth ->
-            stringResource(R.string.activity_timing_planned_month, timing.month)
-    }
+private fun timingLabel(timing: ActivityTimingUi): String = timing.displayText(LocalResources.current)

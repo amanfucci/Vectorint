@@ -19,7 +19,8 @@ income only when you choose to.
 - Supports one-off and recurring entries, flexible intervals, optional end dates,
   reminders, and assignment to the occurrence month or following month.
 - Groups expenses by category in a monthly overview.
-- Keeps tags as visual organization only.
+- Organizes and filters activities with tags. When editing an activity, tap an
+  existing tag below the tag field to reuse it.
 - Stores a newest-first history and supports manual or automatic local JSON
   backups plus restore. Automatic backups can run after saved changes, at app
   start or background, or daily/weekly in a user-selected folder.
@@ -27,6 +28,14 @@ income only when you choose to.
   connection.
 
 Vectorint's first production release is version 0.0.8.
+
+## Save a monthly expense report
+
+Open **Overview**, select a month, and apply any account or tag filters. Tap
+**Save monthly PDF** and choose the destination in Android’s file picker. The
+printable report uses the displayed totals and category shares. It lists every
+matching activity with its amount, date, status, account, category, and tags in
+a paginated layout.
 
 ## Build
 

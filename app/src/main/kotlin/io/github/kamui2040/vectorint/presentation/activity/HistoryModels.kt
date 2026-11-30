@@ -1,5 +1,7 @@
 package io.github.kamui2040.vectorint.presentation.activity
 
+import android.content.res.Resources
+import io.github.kamui2040.vectorint.R
 import io.github.kamui2040.vectorint.core.AccountId
 import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.CategoryId
@@ -50,3 +52,10 @@ internal sealed interface ActivityTimingUi {
         val date: String,
     ) : ActivityTimingUi
 }
+
+internal fun ActivityTimingUi.displayText(resources: Resources): String =
+    when (this) {
+        is ActivityTimingUi.ConfirmedDate -> resources.getString(R.string.activity_timing_confirmed, date)
+        is ActivityTimingUi.PlannedDate -> resources.getString(R.string.activity_timing_planned_date, date)
+        is ActivityTimingUi.PlannedMonth -> resources.getString(R.string.activity_timing_planned_month, month)
+    }

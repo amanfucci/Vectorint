@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -70,6 +71,7 @@ import io.github.kamui2040.vectorint.presentation.navigation.MainView
 import io.github.kamui2040.vectorint.presentation.navigation.MainViewScaffold
 import io.github.kamui2040.vectorint.presentation.overview.ExpenseFilterOptions
 import io.github.kamui2040.vectorint.presentation.overview.ExpenseTrendScreen
+import io.github.kamui2040.vectorint.presentation.overview.OverviewPdfExport
 import io.github.kamui2040.vectorint.presentation.overview.OverviewScreen
 import io.github.kamui2040.vectorint.presentation.overview.OverviewStateLoader
 import io.github.kamui2040.vectorint.presentation.overview.OverviewUiState
@@ -327,15 +329,12 @@ class MainActivity : AppCompatActivity() {
                                         .plusMonths(selectedOverviewMonthOffset.toLong()),
                                 )
                             val selectedMonthLabel = overviewStateLoader.formatMonth(selectedMonth)
-                            val overviewState by
-                                produceState<OverviewUiState>(
-                                    initialValue = OverviewUiState.Loading(selectedMonthLabel),
-                                    key1 = reloadKey to resumeGeneration,
-                                    key2 = reportFilters,
-                                    key3 = selectedOverviewMonthOffset,
-                                ) {
-                                    value = OverviewUiState.Loading(selectedMonthLabel)
-                                    value = overviewStateLoader.load(selectedMonth, reportFilters)
+                            val overviewState =
+                                key(selectedMonth, reportFilters, reloadKey, resumeGeneration) {
+                                    val state by produceState<OverviewUiState>(OverviewUiState.Loading(selectedMonthLabel)) {
+                                        value = overviewStateLoader.load(selectedMonth, reportFilters, showZero = true)
+                                    }
+                                    state
                                 }
                             val options = reportFilterOptions(overviewStateLoader, reloadKey, resumeGeneration)
                             val scope = rememberCoroutineScope()
@@ -390,6 +389,12 @@ class MainActivity : AppCompatActivity() {
                                 },
                                 topActions = {
                                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OverviewPdfExport(
+                                            state = overviewState,
+                                            month = selectedMonth,
+                                            filters = reportFilters,
+                                            expensesOnly = userSettings.expensesOnly,
+                                        )
                                         OutlinedButton(
                                             onClick = { destination = AppDestination.TRENDS },
                                             modifier = Modifier.fillMaxWidth(),

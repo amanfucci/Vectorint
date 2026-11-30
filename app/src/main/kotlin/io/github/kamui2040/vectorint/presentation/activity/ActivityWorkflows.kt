@@ -141,6 +141,15 @@ internal class ActivityEditor(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
+    suspend fun loadExistingTags(): Set<Tag> =
+        try {
+            budgetRepository.loadAssignedTags()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptySet()
+        }
+
     suspend fun load(activityId: ActivityId): ActivityEditLoadResult =
         try {
             val activity =
