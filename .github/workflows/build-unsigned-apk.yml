@@ -1,69 +1,44 @@
-name: Build release and test APKs
+name: Publish verified Vectorint preview
 
 on:
-  push:
-    branches:
-      - feature/issue-29
-      - main
-      - codex/consolidate-release
-  pull_request:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
-  build:
+  publish:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
-
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: v0.1.0
+      VERIFIED_HEAD: 8296f07fbc0c2a21128d9a310066337a387bf951
+      VERIFIED_RUN: 47124993590
+      APK_SHA256: 9a9fbceff4bf2f928523a6821275be46e29a038082a1b07f063dcde4d9f773f5
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-
-      - name: Set up Java 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: gradle
-
-      - name: Ensure Android SDK 37.0 is installed
+      - name: Confirm release source and artifact provenance
         shell: bash
         run: |
-          if [[ ! -f "$ANDROID_HOME/platforms/android-37.0/android.jar" || ! -x "$ANDROID_HOME/build-tools/37.0.0/apksigner" ]]; then
-            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-              "platforms;android-37.0" "build-tools;37.0.0"
-          fi
-          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
-          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          set -euo pipefail
+          test "$GH_REPO" = "amanfucci/Vectorint"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)" = "$VERIFIED_HEAD"
+          test "$(gh api "repos/$GH_REPO/actions/runs/$VERIFIED_RUN" --jq '.head_sha + ":" + .conclusion')" = "$VERIFIED_HEAD:success"
+          gh run download "$VERIFIED_RUN" -n vectorint-debug-installable
+          printf '%s  %s\n' "$APK_SHA256" app-debug.apk | sha256sum --check
+          mv app-debug.apk vectorint-0.1.0-debug.apk
 
-      - name: Check and build APKs
-        run: bash ./gradlew --no-daemon clean ktlintCheck testDebugUnitTest lintDebug assembleRelease assembleDebug
-
-      - name: Check APK outputs and verify debug signature
+      - name: Publish signature-verified debug APK
+        shell: bash
         run: |
-          test -s app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs \
-            app/build/outputs/apk/debug/app-debug.apk
+          set -euo pipefail
+          gh release create "$TAG" vectorint-0.1.0-debug.apk \
+            --verify-tag --title 'Vectorint 0.1.0 fork preview' --prerelease --notes-file - <<'NOTES'
+          Version 0.1.0, Android version code 14, combines category and History filter work with Expenses Only mode, spending trends, monthly PDF exports, reusable tags, and versioned backups.
 
-      - name: Upload unsigned APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: vectorint-release-unsigned
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 30
+          The attached APK is the signature-verified debug preview from [CI run 47124993590](https://github.com/amanfucci/Vectorint/actions/runs/47124993590) at commit `8296f07fbc0c2a21128d9a310066337a387bf951`. The run passed ktlint, JVM tests, Android lint, and APK builds. SHA-256 is `9a9fbceff4bf2f928523a6821275be46e29a038082a1b07f063dcde4d9f773f5`.
 
-      - name: Upload installable debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: vectorint-debug-installable
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
+          Android treats the debug build as a separate application from the production app. Export a JSON backup before switching between debug builds with different signing keys.
+          NOTES
