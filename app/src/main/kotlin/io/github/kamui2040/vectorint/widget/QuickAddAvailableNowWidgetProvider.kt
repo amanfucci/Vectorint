@@ -40,7 +40,7 @@ class QuickAddAvailableNowWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
     ) {
         val snapshot = loadAvailableNowWidgetSnapshot(context)
-        val content = QuickAddAvailableNowWidgetContent.from(snapshot.state, snapshot.textContext)
+        val content = snapshot.quickAdd
         appWidgetIds.forEach { appWidgetId ->
             appWidgetManager.updateAppWidget(
                 appWidgetId,

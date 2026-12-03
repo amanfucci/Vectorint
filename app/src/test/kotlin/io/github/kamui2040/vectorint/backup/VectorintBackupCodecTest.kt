@@ -196,6 +196,38 @@ class VectorintBackupCodecTest {
     }
 
     @Test
+    fun `version seven backups preserve legacy categories and default the new mode`() {
+        val original = completeBackup()
+        val legacy =
+            codec
+                .encode(original)
+                .toString(StandardCharsets.UTF_8)
+                .withoutVersionEightFields()
+                .replace("\"version\":${VectorintBackupContract.VERSION}", "\"version\":7")
+
+        val imported = codec.decode(legacy.toByteArray(StandardCharsets.UTF_8))
+
+        assertEquals(original.copy(sourceVersion = 7), imported)
+    }
+
+    @Test
+    fun `backups preserve edited categories subcategories deletions and expenses mode`() {
+        val original = completeBackup()
+        val dining = PredefinedCategory.DINING
+        val fuel = PredefinedCategory.FUEL
+        val parent = CustomCategory(dining.id, "Meals", dining.icon)
+        val child = CustomCategory(CategoryId("custom_cafes"), "Cafés", CategoryIcon.COFFEE, parent.id)
+        val deleted = CustomCategory(fuel.id, fuel.id.value, fuel.icon, fuel.parentId, deleted = true)
+        val data =
+            original.data.copy(
+                customCategories = (original.data.customCategories + listOf(parent, child, deleted)).sortedBy { it.id.value },
+            )
+        val backup = original.copy(data = data, settings = original.settings.copy(expensesOnly = true))
+
+        assertEquals(backup, codec.decode(codec.encode(backup)))
+    }
+
+    @Test
     fun `unknown format version fields duplicates and trailing content are rejected`() {
         val text = codec.encode(completeBackup()).toString(StandardCharsets.UTF_8)
 
@@ -205,7 +237,7 @@ class VectorintBackupCodecTest {
         assertInvalid(text.replaceFirst("{", "{\"format\":\"${VectorintBackupContract.FORMAT}\","))
         assertInvalid(
             text.replace(
-                "\"settings\":{\"includeExpectedIncome\":true,\"themeMode\":\"dark\",\"colorPalette\":\"nebula\"},",
+                "\"settings\":{\"includeExpectedIncome\":true,\"expensesOnly\":false,\"themeMode\":\"dark\",\"colorPalette\":\"nebula\"},",
                 "",
             ),
         )
@@ -391,9 +423,14 @@ class VectorintBackupCodecTest {
         check(currentFundsStart >= 0 && currentFundsEnd > currentFundsStart)
         val currentFundsJson = accountsJson.substring(currentFundsStart, currentFundsEnd)
         return replaceRange(accountsStart, categoriesStart, "\"currentFunds\":$currentFundsJson")
+            .withoutVersionEightFields()
             .replace("\"version\":${VectorintBackupContract.VERSION}", "\"version\":$version")
             .replace(",\"accountId\":\"legacy-main\"", "")
     }
+
+    private fun String.withoutVersionEightFields(): String =
+        replace(",\"expensesOnly\":false", "")
+            .replace(",\"parentId\":null,\"deleted\":false", "")
 
     private fun completeBackup(): VectorintBackup {
         val eur = CurrencyCode.of("EUR")

@@ -10,11 +10,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.CategoryIcon
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.CustomCategory
+import io.github.kamui2040.vectorint.core.Direction
 import io.github.kamui2040.vectorint.core.PredefinedCategory
 import io.github.kamui2040.vectorint.core.UnsafeReason
+import io.github.kamui2040.vectorint.presentation.activity.ActivityHistoryItemUi
+import io.github.kamui2040.vectorint.presentation.activity.ActivityTimingUi
 import io.github.kamui2040.vectorint.presentation.theme.VectorintTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -38,6 +42,7 @@ class OverviewScreenTest {
                 name = "Pets",
                 icon = CategoryIcon.PETS,
             )
+        var chosen: ActivityId? = null
         compose.setContent {
             VectorintTheme {
                 OverviewScreen(
@@ -52,6 +57,19 @@ class OverviewScreenTest {
                                         amount = "€600.00",
                                         share = "66.7%",
                                         fraction = 2f / 3f,
+                                        activities =
+                                            listOf(
+                                                OverviewActivityUi(
+                                                    ActivityHistoryItemUi(
+                                                        id = ActivityId("rent"),
+                                                        name = "Apartment rent",
+                                                        direction = Direction.EXPENSE,
+                                                        amount = "€600.00",
+                                                        timing = ActivityTimingUi.ConfirmedDate("Sep 5, 2026"),
+                                                        categoryId = PredefinedCategory.RENT.id,
+                                                    ),
+                                                ),
+                                            ),
                                     ),
                                     OverviewSliceUi(
                                         categoryId = customCategory.id,
@@ -69,6 +87,7 @@ class OverviewScreenTest {
                             customCategories = listOf(customCategory),
                         ),
                     onRetry = {},
+                    onActivitySelected = { chosen = it },
                 )
             }
         }
@@ -88,6 +107,14 @@ class OverviewScreenTest {
         compose.onNodeWithText("27.8%").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("€50.00").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("5.6%").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Apartment rent").assertDoesNotExist()
+        compose.onNodeWithText("Housing").performScrollTo().performClick()
+        compose.onNodeWithText("Apartment rent").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Confirmed on Sep 5, 2026").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Apartment rent").performClick()
+        compose.runOnIdle { assertEquals(ActivityId("rent"), chosen) }
+        compose.onNodeWithText("Housing").performScrollTo().performClick()
+        compose.onNodeWithText("Apartment rent").assertDoesNotExist()
     }
 
     @Test

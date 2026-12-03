@@ -55,6 +55,27 @@ class ExpenseBreakdownCalculatorTest {
     }
 
     @Test
+    fun `subcategories roll up to their parent exactly once`() {
+        val result =
+            ExpenseBreakdownCalculator.calculate(
+                currency = eur,
+                month = september,
+                activity =
+                    listOf(
+                        activity("rent", 10_000, Direction.EXPENSE, PredefinedCategory.RENT.id),
+                        activity("repair", 2_000, Direction.EXPENSE, PredefinedCategory.HOME_REPAIRS.id),
+                        activity("direct", 3_000, Direction.EXPENSE, housing),
+                        activity("income", 20_000, Direction.INCOME, PredefinedCategory.RENT.id),
+                    ),
+                knownCategoryIds = knownCategories,
+            )
+        assertEquals(
+            ExpenseBreakdownResult.Summary(Money(15_000, eur), listOf(ExpenseCategoryTotal(housing, Money(15_000, eur)))),
+            result,
+        )
+    }
+
+    @Test
     fun `zero expenses produce an empty exact summary`() {
         val result =
             ExpenseBreakdownCalculator.calculate(

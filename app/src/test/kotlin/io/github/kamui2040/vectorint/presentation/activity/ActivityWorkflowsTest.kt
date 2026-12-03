@@ -82,6 +82,12 @@ class ActivityWorkflowsTest {
             val ready = result as ActivityHistoryUiState.Ready
             val items = ready.items
             assertEquals(listOf("month-only", "confirmed", "planned"), items.map { it.id.value })
+            assertEquals(LocalDate.of(2026, 10, 1), items[0].dateStart)
+            assertEquals(LocalDate.of(2026, 10, 31), items[0].dateEnd)
+            assertEquals(LocalDate.of(2026, 9, 20), items[1].dateStart)
+            assertEquals(items[1].dateStart, items[1].dateEnd)
+            assertEquals(LocalDate.of(2026, 9, 18), items[2].dateStart)
+            assertEquals(items[2].dateStart, items[2].dateEnd)
             assertEquals(listOf("month-only", "confirmed", "planned"), items.map { it.name })
             assertEquals(ActivityTimingUi.PlannedMonth("month:2026-10"), items[0].timing)
             assertEquals(ActivityTimingUi.ConfirmedDate("date:2026-09-20"), items[1].timing)

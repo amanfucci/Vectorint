@@ -7,14 +7,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import io.github.kamui2040.vectorint.core.ActivityEntry
 import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.ActivityState
@@ -83,12 +84,13 @@ class ActivityScreensTest {
         compose.onNodeWithText("Groceries").assertIsDisplayed()
         compose.onNodeWithText("Expense").assertIsDisplayed()
         compose.onNodeWithText("Planned for Sep 18, 2026").assertIsDisplayed()
-        compose.onAllNodesWithText("Account: Main").assertCountEquals(2)
+        compose.onNodeWithText("Account: Main").assertIsDisplayed()
         compose.onNodeWithText("Groceries").assertIsDisplayed()
         compose.onNodeWithText("Tags: household, shared").assertIsDisplayed()
         compose.onNodeWithText("Add activity").performClick()
-        compose.onNodeWithText("Confirmed on Sep 17, 2026").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("€25.00").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Confirmed on Sep 17, 2026"))
+        compose.onNodeWithText("Confirmed on Sep 17, 2026").assertIsDisplayed()
         compose.runOnIdle {
             assertEquals(firstId, selected)
             assertEquals(1, adds)

@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,11 +55,14 @@ import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.presentation.account.AccountSelector
 import io.github.kamui2040.vectorint.presentation.category.CategoryManager
 import io.github.kamui2040.vectorint.presentation.category.CategorySelector
+import io.github.kamui2040.vectorint.presentation.component.ActivityDateButton
 import io.github.kamui2040.vectorint.presentation.component.InfoHeading
 import io.github.kamui2040.vectorint.presentation.tag.TagEditor
 import io.github.kamui2040.vectorint.presentation.tag.rememberTagState
 import io.github.kamui2040.vectorint.presentation.theme.directionColors
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.YearMonth
 
 @Composable
 internal fun OneOffActivityRoute(
@@ -66,6 +70,9 @@ internal fun OneOffActivityRoute(
     categoryManager: CategoryManager,
     onSaved: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    onMonthlyRecurrence: ((OneOffActivityDraft) -> Unit)? = null,
+    onSetUpAccount: (() -> Unit)? = null,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val result by
@@ -77,10 +84,11 @@ internal fun OneOffActivityRoute(
         null -> EntryLoadingScreen(onBack)
         OneOffActivityLoadResult.NeedsCurrentFunds ->
             EntryMessageScreen(
-                title = stringResource(R.string.activity_current_funds_needed),
-                body = stringResource(R.string.activity_current_funds_needed_body),
-                onRetry = null,
+                title = stringResource(if (expensesOnly) R.string.expense_account_required else R.string.activity_current_funds_needed),
+                body = stringResource(if (expensesOnly) R.string.expense_account_help else R.string.activity_current_funds_needed_body),
+                onRetry = onSetUpAccount,
                 onBack = onBack,
+                actionLabel = stringResource(R.string.account_add),
             )
 
         OneOffActivityLoadResult.Failed ->
@@ -97,6 +105,8 @@ internal fun OneOffActivityRoute(
                     editor = editor,
                     categoryManager = categoryManager,
                     seed = current.seed,
+                    expensesOnly = expensesOnly,
+                    onMonthlyRecurrence = onMonthlyRecurrence,
                     onSaved = onSaved,
                     onBack = onBack,
                 )
@@ -109,9 +119,14 @@ private fun OneOffActivityReadyRoute(
     editor: OneOffActivityEditor,
     categoryManager: CategoryManager,
     seed: OneOffActivityFormSeed,
+    expensesOnly: Boolean,
+    onMonthlyRecurrence: ((OneOffActivityDraft) -> Unit)?,
     onSaved: () -> Unit,
     onBack: () -> Unit,
 ) {
+    val today = editor.today()
+    var dateValue by rememberSaveable { mutableStateOf(today.toString()) }
+    val date = LocalDate.parse(dateValue)
     var nameInput by rememberSaveable { mutableStateOf("") }
     var amountInput by rememberSaveable { mutableStateOf("") }
     var accountIdValue by rememberSaveable { mutableStateOf(seed.selectedAccountId.value) }
@@ -132,6 +147,39 @@ private fun OneOffActivityReadyRoute(
         currencyCode = seed.currencyCode.value,
         direction = direction,
         state = state,
+        expensesOnly = expensesOnly,
+        date = date,
+        onDateChange = {
+            dateValue = it.toString()
+            state = if (it > today) ActivityState.PLANNED else ActivityState.CONFIRMED
+            issue = null
+        },
+        onPlanNextMonth = {
+            dateValue =
+                YearMonth
+                    .from(today)
+                    .plusMonths(1)
+                    .atDay(1)
+                    .toString()
+            state = ActivityState.PLANNED
+            issue = null
+        },
+        onMonthlyRecurrence =
+            onMonthlyRecurrence?.let { open ->
+                {
+                    open(
+                        OneOffActivityDraft(
+                            nameInput,
+                            amountInput,
+                            AccountId(accountIdValue),
+                            direction,
+                            date,
+                            categoryIdValue?.let(::CategoryId),
+                            tags,
+                        ),
+                    )
+                }
+            },
         saving = saving,
         issue = issue,
         categoryId = categoryIdValue?.let(::CategoryId),
@@ -176,7 +224,8 @@ private fun OneOffActivityReadyRoute(
                             amountInput = amountInput,
                             currencyCode = seed.currencyCode,
                             accountId = AccountId(accountIdValue),
-                            direction = direction,
+                            direction = if (expensesOnly) Direction.EXPENSE else direction,
+                            date = date,
                             state = state,
                             categoryId = categoryIdValue?.let(::CategoryId),
                             tags = tags,
@@ -217,6 +266,11 @@ internal fun OneOffActivityScreen(
     onTagsChange: (Set<Tag>) -> Unit = {},
     onSave: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    date: LocalDate = LocalDate.now(),
+    onDateChange: (LocalDate) -> Unit = {},
+    onPlanNextMonth: (() -> Unit)? = null,
+    onMonthlyRecurrence: (() -> Unit)? = null,
 ) {
     EntryScaffold(
         title = stringResource(R.string.activity_add_title),
@@ -252,57 +306,80 @@ internal fun OneOffActivityScreen(
             onAccountChange = onAccountChange,
         )
 
-        SelectionHeading(stringResource(R.string.activity_direction))
-        val expenseColors = directionColors(Direction.EXPENSE)
-        val incomeColors = directionColors(Direction.INCOME)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilterChip(
-                selected = direction == Direction.EXPENSE,
-                onClick = { onDirectionChange(Direction.EXPENSE) },
-                label = { Text(stringResource(R.string.activity_expense)) },
-                modifier = Modifier.weight(1f),
-                enabled = !saving,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = expenseColors.container,
-                        selectedLabelColor = expenseColors.onContainer,
-                    ),
-            )
-            FilterChip(
-                selected = direction == Direction.INCOME,
-                onClick = { onDirectionChange(Direction.INCOME) },
-                label = { Text(stringResource(R.string.activity_income)) },
-                modifier = Modifier.weight(1f),
-                enabled = !saving,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = incomeColors.container,
-                        selectedLabelColor = incomeColors.onContainer,
-                    ),
+        if (!expensesOnly) {
+            SelectionHeading(stringResource(R.string.activity_direction))
+            val expenseColors = directionColors(Direction.EXPENSE)
+            val incomeColors = directionColors(Direction.INCOME)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilterChip(
+                    selected = direction == Direction.EXPENSE,
+                    onClick = { onDirectionChange(Direction.EXPENSE) },
+                    label = { Text(stringResource(R.string.activity_expense)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !saving,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = expenseColors.container,
+                            selectedLabelColor = expenseColors.onContainer,
+                        ),
+                )
+                FilterChip(
+                    selected = direction == Direction.INCOME,
+                    onClick = { onDirectionChange(Direction.INCOME) },
+                    label = { Text(stringResource(R.string.activity_income)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !saving,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = incomeColors.container,
+                            selectedLabelColor = incomeColors.onContainer,
+                        ),
+                )
+            }
+        }
+        if (expensesOnly) {
+            SelectionHeading(stringResource(R.string.activity_timing))
+        } else {
+            InfoHeading(
+                title = stringResource(R.string.activity_timing),
+                help = activityEffectText(direction, state),
             )
         }
-
-        InfoHeading(
-            title = stringResource(R.string.activity_timing),
-            help = activityEffectText(direction, state),
-        )
-        FilterChip(
-            selected = state == ActivityState.CONFIRMED,
-            onClick = { onStateChange(ActivityState.CONFIRMED) },
-            label = { Text(stringResource(R.string.activity_confirmed_now)) },
-            modifier = Modifier.fillMaxWidth(),
+        ActivityDateButton(
+            date = date,
             enabled = !saving,
+            onDateChange = onDateChange,
+            label = if (state == ActivityState.PLANNED) R.string.activity_scheduled_on else R.string.activity_accounted_on,
         )
-        FilterChip(
-            selected = state == ActivityState.PLANNED,
-            onClick = { onStateChange(ActivityState.PLANNED) },
-            label = { Text(stringResource(R.string.activity_planned_month)) },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !saving,
-        )
+        onPlanNextMonth?.let { plan ->
+            OutlinedButton(onClick = plan, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.activity_plan_next_month))
+            }
+        }
+        onMonthlyRecurrence?.let { recur ->
+            OutlinedButton(onClick = recur, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.activity_monthly_recurrence))
+            }
+        }
+        if (!expensesOnly && onPlanNextMonth == null) {
+            FilterChip(
+                selected = state == ActivityState.CONFIRMED,
+                onClick = { onStateChange(ActivityState.CONFIRMED) },
+                label = { Text(stringResource(R.string.activity_confirmed_now)) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !saving,
+            )
+            FilterChip(
+                selected = state == ActivityState.PLANNED,
+                onClick = { onStateChange(ActivityState.PLANNED) },
+                label = { Text(stringResource(R.string.activity_planned_month)) },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !saving,
+            )
+        }
         categoryManager?.let { manager ->
             CategorySelector(
                 selectedCategoryId = categoryId,
@@ -399,6 +476,7 @@ private fun EntryMessageScreen(
     body: String,
     onRetry: (() -> Unit)?,
     onBack: () -> Unit,
+    actionLabel: String = stringResource(R.string.home_try_again),
 ) {
     BackHandler(onBack = onBack)
     EntryScaffold(title = title, onBack = onBack) {
@@ -409,7 +487,7 @@ private fun EntryMessageScreen(
         )
         if (onRetry != null) {
             Button(onClick = onRetry) {
-                Text(stringResource(R.string.home_try_again))
+                Text(actionLabel)
             }
         }
     }

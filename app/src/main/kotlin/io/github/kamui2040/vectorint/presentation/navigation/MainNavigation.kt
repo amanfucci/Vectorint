@@ -14,9 +14,10 @@ import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationItemIconPosition
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -130,12 +132,19 @@ internal fun MainNavigationBar(
     selectedView: MainView,
     onViewSelected: (MainView) -> Unit,
 ) {
-    NavigationBar {
+    val iconPosition =
+        if (LocalConfiguration.current.screenWidthDp >= 600) {
+            NavigationItemIconPosition.Start
+        } else {
+            NavigationItemIconPosition.Top
+        }
+    ShortNavigationBar {
         MainView.entries.forEach { view ->
-            NavigationBarItem(
+            ShortNavigationBarItem(
                 selected = selectedView == view,
                 onClick = { onViewSelected(view) },
                 icon = { MainViewIcon(view) },
+                iconPosition = iconPosition,
                 label = { Text(stringResource(view.labelResource)) },
             )
         }

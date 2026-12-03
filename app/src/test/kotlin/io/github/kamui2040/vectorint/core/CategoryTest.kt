@@ -2,6 +2,7 @@ package io.github.kamui2040.vectorint.core
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CategoryTest {
@@ -17,6 +18,21 @@ class CategoryTest {
         PredefinedCategory.entries.forEach { category ->
             assertEquals(category, PredefinedCategory.fromId(category.id))
         }
+    }
+
+    @Test
+    fun `subcategory parents are known top-level categories`() {
+        val children = PredefinedCategory.entries.filter { it.parentId != null }
+        assertTrue(children.isNotEmpty())
+        children.forEach { child ->
+            val parent = checkNotNull(PredefinedCategory.fromId(checkNotNull(child.parentId)))
+            assertEquals(null, parent.parentId)
+            assertEquals(parent.id, PredefinedCategory.rootId(child.id))
+            assertTrue(child in PredefinedCategory.childrenOf(parent.id))
+        }
+        assertEquals(null, PredefinedCategory.rootId(null))
+        val custom = CategoryId("custom_test")
+        assertEquals(custom, PredefinedCategory.rootId(custom))
     }
 
     @Test

@@ -84,12 +84,13 @@ internal data class RecurringItemEntity(
 
 @Entity(
     tableName = "custom_categories",
-    indices = [Index(value = ["name"], unique = true, name = "index_custom_categories_name")],
 )
 internal data class CustomCategoryEntity(
     @PrimaryKey val id: String,
     @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
     val icon: String,
+    @ColumnInfo(name = "parent_id") val parentId: String? = null,
+    @ColumnInfo(defaultValue = "0") val deleted: Boolean = false,
 )
 
 @Entity(tableName = "tags")

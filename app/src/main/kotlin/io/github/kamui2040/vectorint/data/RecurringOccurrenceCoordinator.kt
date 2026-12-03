@@ -30,23 +30,26 @@ internal class RecurringOccurrenceCoordinator(
         month: BudgetMonth,
         currency: CurrencyCode,
     ): List<ActivityEntry> {
+        val items = repository.loadRecurringItems()
+        val today = LocalDate.now(clock)
         val occurrences =
-            repository.loadRecurringItems().flatMap { item ->
+            items.flatMap { item ->
                 require(item.amount.currency == currency) {
                     "Recurring activity currency must match the account currency"
                 }
                 RecurringOccurrenceGenerator.generate(
                     item = item,
                     month = month,
-                    today = LocalDate.now(clock),
+                    today = today,
                     autoBookedAt = { date -> date.atStartOfDay(clock.zone).toInstant() },
                     activityId = idFactory::create,
                 )
             }
-        return if (occurrences.isEmpty()) {
-            emptyList()
-        } else {
-            repository.ensureRecurringOccurrences(occurrences)
-        }
+        return repository.reconcileRecurringOccurrences(
+            activities = occurrences,
+            automaticallyConfirmedItems = items.filterNot { it.schedule.requireManualConfirmation }.map { it.id }.toSet(),
+            today = today,
+            zone = clock.zone,
+        )
     }
 }

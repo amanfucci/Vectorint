@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -14,12 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.kamui2040.vectorint.R
 import io.github.kamui2040.vectorint.core.Tag
@@ -56,6 +62,7 @@ internal fun TagEditor(
     enabled: Boolean,
     onTagsChange: (Set<Tag>) -> Unit,
     modifier: Modifier = Modifier,
+    existingTags: Set<Tag> = emptySet(),
 ) {
     var input by rememberSaveable { mutableStateOf("") }
 
@@ -91,6 +98,36 @@ internal fun TagEditor(
                 enabled = enabled && tagFromInput(input) != null,
             ) {
                 Text(stringResource(R.string.tags_add))
+            }
+        }
+        val suggestions =
+            remember(existingTags, tags, input) {
+                val query = input.trim()
+                sortedTags(existingTags - tags).filter { it.value.contains(query, ignoreCase = true) }
+            }
+        if (suggestions.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.tags_existing),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(suggestions, key = Tag::value) { tag ->
+                    AssistChip(
+                        onClick = {
+                            onTagsChange(tags + tag)
+                            input = ""
+                        },
+                        label = {
+                            Text(
+                                text = tag.value,
+                                modifier = Modifier.widthIn(max = 200.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        enabled = enabled,
+                    )
+                }
             }
         }
         if (tags.isEmpty()) {

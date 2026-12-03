@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -28,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -45,10 +47,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.kamui2040.vectorint.R
+import io.github.kamui2040.vectorint.core.CategoryCatalog
 import io.github.kamui2040.vectorint.core.CategoryIcon
 import io.github.kamui2040.vectorint.core.CategoryId
 import io.github.kamui2040.vectorint.core.CustomCategory
-import io.github.kamui2040.vectorint.core.PredefinedCategory
 import io.github.kamui2040.vectorint.presentation.component.InfoHeading
 import kotlinx.coroutines.launch
 
@@ -109,12 +111,46 @@ internal fun CategorySelector(
 }
 
 @Composable
+internal fun CategoryManagementDialog(
+    manager: CategoryManager,
+    onDismiss: () -> Unit,
+) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val library by produceState<CategoryLibraryLoadResult?>(null, refresh) { value = manager.load() }
+    when (val current = library) {
+        null -> Unit
+        CategoryLibraryLoadResult.Failed ->
+            AlertDialog(
+                onDismissRequest = onDismiss,
+                title = { Text(stringResource(R.string.category_load_failed)) },
+                confirmButton = {
+                    TextButton(onClick = { refresh++ }) { Text(stringResource(R.string.home_try_again)) }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.settings_close)) }
+                },
+            )
+        is CategoryLibraryLoadResult.Ready ->
+            CategoryPickerDialog(
+                selectedCategoryId = null,
+                customCategories = current.customCategories,
+                manager = manager,
+                onSelect = {},
+                onLibraryChanged = { refresh++ },
+                onDismiss = onDismiss,
+                managementMode = true,
+            )
+    }
+}
+
+@Composable
 private fun CategoryOptionRow(
     info: CategoryInfo,
     selected: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    onEdit: (() -> Unit)? = null,
 ) {
     Surface(
         onClick = onClick,
@@ -133,6 +169,11 @@ private fun CategoryOptionRow(
             if (selected) {
                 Text(stringResource(R.string.category_selected), style = MaterialTheme.typography.labelMedium)
             }
+            if (onEdit != null) {
+                IconButton(onClick = onEdit, enabled = enabled) {
+                    Icon(Icons.Rounded.Edit, contentDescription = stringResource(R.string.category_edit_named, info.name))
+                }
+            }
             if (onDelete != null) {
                 IconButton(onClick = onDelete, enabled = enabled) {
                     Icon(
@@ -149,6 +190,8 @@ private fun CategoryOptionRow(
 @Composable
 private fun CustomCategoryForm(
     nameInput: String,
+    title: String,
+    editing: Boolean,
     selectedIcon: CategoryIcon,
     busy: Boolean,
     issue: CategoryMutationResult?,
@@ -161,7 +204,7 @@ private fun CustomCategoryForm(
         Text(stringResource(R.string.entry_back))
     }
     Text(
-        text = stringResource(R.string.category_add_custom),
+        text = title,
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
@@ -213,7 +256,7 @@ private fun CustomCategoryForm(
         Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
     Button(onClick = onCreate, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-        Text(stringResource(R.string.category_create))
+        Text(stringResource(if (editing) R.string.activity_save_changes else R.string.category_create))
     }
 }
 
@@ -241,7 +284,7 @@ private fun DeleteCategoryDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.category_delete_title)) },
-        text = { Text("${category.name}\n\n${stringResource(R.string.category_delete_body)}") },
+        text = { Text(stringResource(R.string.category_delete_tree, category.name)) },
         confirmButton = {
             TextButton(onClick = onConfirm) {
                 Text(stringResource(R.string.category_delete_confirm))
@@ -260,40 +303,34 @@ private fun CategoryLibraryList(
     selectedCategoryId: CategoryId?,
     customCategories: List<CustomCategory>,
     enabled: Boolean,
+    managementMode: Boolean,
     onSelect: (CategoryId?) -> Unit,
     onAdd: () -> Unit,
-    onDelete: (CustomCategory) -> Unit,
+    onParent: (CategoryId) -> Unit,
     onDismiss: () -> Unit,
 ) {
     Text(
-        text = stringResource(R.string.category_choose),
+        text = stringResource(if (managementMode) R.string.category_section else R.string.category_choose),
         modifier = Modifier.semantics { heading() },
         style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold,
     )
-    CategoryOptionRow(
-        info = categoryInfo(null, customCategories),
-        selected = selectedCategoryId == null,
-        enabled = enabled,
-        onClick = { onSelect(null) },
-    )
-    Text(stringResource(R.string.category_common), fontWeight = FontWeight.SemiBold)
-    PredefinedCategory.entries.forEach { category ->
+    if (!managementMode) {
         CategoryOptionRow(
-            info = categoryInfo(category.id, customCategories),
-            selected = selectedCategoryId == category.id,
+            info = categoryInfo(null, customCategories),
+            selected = selectedCategoryId == null,
             enabled = enabled,
-            onClick = { onSelect(category.id) },
+            onClick = { onSelect(null) },
         )
     }
-    Text(stringResource(R.string.category_custom), fontWeight = FontWeight.SemiBold)
-    customCategories.forEach { category ->
+    val catalog = CategoryCatalog(customCategories)
+    categoryOptions(customCategories).forEach { info ->
+        val category = checkNotNull(info.custom)
         CategoryOptionRow(
-            info = categoryInfo(category.id, customCategories),
-            selected = selectedCategoryId == category.id,
+            info = info,
+            selected = catalog.rootId(selectedCategoryId) == category.id,
             enabled = enabled,
-            onClick = { onSelect(category.id) },
-            onDelete = { onDelete(category) },
+            onClick = { onParent(category.id) },
         )
     }
     OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth(), enabled = enabled) {
@@ -312,14 +349,25 @@ private fun CategoryPickerDialog(
     onSelect: (CategoryId?) -> Unit,
     onLibraryChanged: (CategoryId?) -> Unit,
     onDismiss: () -> Unit,
+    managementMode: Boolean = false,
 ) {
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf(false) }
+    var parentIdValue by rememberSaveable { mutableStateOf<String?>(null) }
     var nameInput by rememberSaveable { mutableStateOf("") }
     var selectedIconName by rememberSaveable { mutableStateOf(CategoryIcon.OTHER.name) }
     var issue by remember { mutableStateOf<CategoryMutationResult?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<CustomCategory?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun startForm(category: CustomCategory? = null) {
+        editingId = category?.id?.value
+        nameInput = category?.name.orEmpty()
+        selectedIconName = (category?.icon ?: CategoryIcon.OTHER).name
+        issue = null
+        adding = true
+    }
 
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -335,13 +383,23 @@ private fun CategoryPickerDialog(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 tonalElevation = 8.dp,
             ) {
+                val pageScroll = key(adding, parentIdValue) { rememberScrollState() }
                 Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(24.dp),
+                    modifier = Modifier.verticalScroll(pageScroll).padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     if (adding) {
                         CustomCategoryForm(
                             nameInput = nameInput,
+                            title =
+                                stringResource(
+                                    when {
+                                        editingId != null -> R.string.category_edit_title
+                                        parentIdValue != null -> R.string.category_add_child
+                                        else -> R.string.category_add_custom
+                                    },
+                                ),
+                            editing = editingId != null,
                             selectedIcon = CategoryIcon.valueOf(selectedIconName),
                             busy = busy,
                             issue = issue,
@@ -356,8 +414,27 @@ private fun CategoryPickerDialog(
                             onCreate = {
                                 busy = true
                                 scope.launch {
-                                    when (val result = manager.create(nameInput, CategoryIcon.valueOf(selectedIconName))) {
-                                        is CategoryMutationResult.Created -> onLibraryChanged(result.category.id)
+                                    val editedId = editingId?.let(::CategoryId)
+                                    val parentId =
+                                        if (editedId != null) {
+                                            CategoryCatalog(customCategories).parentId(editedId)
+                                        } else {
+                                            parentIdValue?.let(::CategoryId)
+                                        }
+                                    when (
+                                        val result =
+                                            manager.create(
+                                                nameInput,
+                                                CategoryIcon.valueOf(selectedIconName),
+                                                parentId,
+                                                editedId,
+                                            )
+                                    ) {
+                                        is CategoryMutationResult.Created -> {
+                                            busy = false
+                                            adding = false
+                                            onLibraryChanged(if (editedId == null) result.category.id else selectedCategoryId)
+                                        }
                                         else -> {
                                             issue = result
                                             busy = false
@@ -370,14 +447,60 @@ private fun CategoryPickerDialog(
                                 issue = null
                             },
                         )
+                    } else if (parentIdValue != null) {
+                        val parentId = CategoryId(checkNotNull(parentIdValue))
+                        TextButton(onClick = { parentIdValue = null }) {
+                            Text(stringResource(R.string.entry_back))
+                        }
+                        Text(
+                            text = categoryInfo(parentId, customCategories).name,
+                            modifier = Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.headlineMedium,
+                        )
+                        val parent = categoryInfo(parentId, customCategories)
+                        CategoryOptionRow(
+                            info =
+                                if (managementMode) {
+                                    parent
+                                } else {
+                                    parent.copy(
+                                        name = stringResource(R.string.category_use_parent, parent.name),
+                                    )
+                                },
+                            selected = selectedCategoryId == parentId,
+                            enabled = !busy,
+                            onClick = {
+                                if (managementMode) startForm(checkNotNull(parent.custom)) else onSelect(parentId)
+                            },
+                            onEdit = { startForm(checkNotNull(parent.custom)) },
+                            onDelete = { pendingDelete = parent.custom },
+                        )
+                        Text(stringResource(R.string.category_subcategories), fontWeight = FontWeight.SemiBold)
+                        categoryOptions(customCategories, parentId).forEach { child ->
+                            CategoryOptionRow(
+                                info = child,
+                                selected = selectedCategoryId == child.id,
+                                enabled = !busy,
+                                onClick = {
+                                    if (managementMode) startForm(checkNotNull(child.custom)) else onSelect(child.id)
+                                },
+                                onEdit = { startForm(checkNotNull(child.custom)) },
+                                onDelete = { pendingDelete = child.custom },
+                            )
+                        }
+                        OutlinedButton(onClick = { startForm() }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
+                            Text(stringResource(R.string.category_add_child))
+                        }
+                        categoryIssueText(issue)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     } else {
                         CategoryLibraryList(
                             selectedCategoryId = selectedCategoryId,
                             customCategories = customCategories,
+                            managementMode = managementMode,
                             enabled = !busy,
                             onSelect = onSelect,
-                            onAdd = { adding = true },
-                            onDelete = { pendingDelete = it },
+                            onAdd = { startForm() },
+                            onParent = { parentIdValue = it.value },
                             onDismiss = onDismiss,
                         )
                     }
@@ -394,7 +517,13 @@ private fun CategoryPickerDialog(
                 scope.launch {
                     val result = manager.delete(category.id)
                     if (result == CategoryMutationResult.Deleted) {
-                        onLibraryChanged(selectedCategoryId.takeUnless { it == category.id })
+                        if (parentIdValue == category.id.value) parentIdValue = null
+                        pendingDelete = null
+                        busy = false
+                        val catalog = CategoryCatalog(customCategories)
+                        onLibraryChanged(
+                            selectedCategoryId?.takeUnless { it == category.id || catalog.parentId(it) == category.id },
+                        )
                     } else {
                         issue = result
                         pendingDelete = null

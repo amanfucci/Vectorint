@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -65,12 +66,14 @@ import io.github.kamui2040.vectorint.core.Tag
 import io.github.kamui2040.vectorint.presentation.category.CategoryManager
 import io.github.kamui2040.vectorint.presentation.category.CategorySelector
 import io.github.kamui2040.vectorint.presentation.category.CategorySummary
+import io.github.kamui2040.vectorint.presentation.component.ActivityDateButton
 import io.github.kamui2040.vectorint.presentation.component.InfoHeading
 import io.github.kamui2040.vectorint.presentation.tag.TagEditor
 import io.github.kamui2040.vectorint.presentation.tag.TagSummary
 import io.github.kamui2040.vectorint.presentation.tag.rememberTagState
 import io.github.kamui2040.vectorint.presentation.theme.directionColors
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 @Composable
 internal fun ActivityHistoryRoute(
@@ -78,20 +81,23 @@ internal fun ActivityHistoryRoute(
     onActivitySelected: (ActivityId) -> Unit,
     onAddActivity: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val state by
         produceState<ActivityHistoryUiState>(
             initialValue = ActivityHistoryUiState.Loading,
             key1 = loadKey,
+            key2 = expensesOnly,
         ) {
             value = ActivityHistoryUiState.Loading
-            value = loader.load()
+            value = loader.load(expensesOnly)
         }
 
     BackHandler(onBack = onBack)
     ActivityHistoryScreen(
         state = state,
+        expensesOnly = expensesOnly,
         onActivitySelected = onActivitySelected,
         onAddActivity = onAddActivity,
         onRetry = { loadKey++ },
@@ -104,7 +110,23 @@ internal fun ActivityHistoryScreen(
     onActivitySelected: (ActivityId) -> Unit,
     onAddActivity: () -> Unit,
     onRetry: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
+    var accountKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var categoryKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var directionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var fromDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var toDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var tags by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val filters =
+        HistoryFilters(
+            accountKey = accountKey,
+            categoryKey = categoryKey,
+            direction = if (expensesOnly) null else directionName?.let(Direction::valueOf),
+            from = fromDate?.let(LocalDate::parse),
+            to = toDate?.let(LocalDate::parse),
+            tags = tags.toSet(),
+        )
     val screenTitle = stringResource(R.string.activity_history_title)
     Surface(
         modifier =
@@ -178,14 +200,42 @@ internal fun ActivityHistoryScreen(
                             Text(stringResource(R.string.home_add_activity))
                         }
                     }
+                    item {
+                        HistoryFilterControls(
+                            filters = filters,
+                            expensesOnly = expensesOnly,
+                            items = state.items,
+                            accounts = state.accounts,
+                            customCategories = state.customCategories,
+                            onChange = { updated ->
+                                accountKey = updated.accountKey
+                                categoryKey = updated.categoryKey
+                                directionName = updated.direction?.name
+                                fromDate = updated.from?.toString()
+                                toDate = updated.to?.toString()
+                                tags = ArrayList(updated.tags)
+                            },
+                        )
+                    }
+                    val matchingItems = state.items.filter(filters::matches)
+                    if (matchingItems.isEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(R.string.history_no_matches),
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                    }
                     items(
-                        items = state.items,
+                        items = matchingItems,
                         key = { item -> item.id.value },
                     ) { item ->
                         ActivityHistoryCard(
                             item = item,
                             customCategories = state.customCategories,
                             onClick = { onActivitySelected(item.id) },
+                            showDirection = !expensesOnly,
                         )
                     }
                 }
@@ -195,10 +245,11 @@ internal fun ActivityHistoryScreen(
 }
 
 @Composable
-private fun ActivityHistoryCard(
+internal fun ActivityHistoryCard(
     item: ActivityHistoryItemUi,
     customCategories: List<CustomCategory>,
     onClick: () -> Unit,
+    showDirection: Boolean = true,
 ) {
     val directionColors = directionColors(item.direction)
     Surface(
@@ -222,11 +273,13 @@ private fun ActivityHistoryCard(
                     fontWeight = FontWeight.SemiBold,
                     color = directionColors.onContainer,
                 )
-                Text(
-                    text = directionLabel(item.direction),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = directionColors.onContainer.copy(alpha = 0.9f),
-                )
+                if (showDirection) {
+                    Text(
+                        text = directionLabel(item.direction),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = directionColors.onContainer.copy(alpha = 0.9f),
+                    )
+                }
                 Text(
                     text = timingLabel(item.timing),
                     style = MaterialTheme.typography.bodyMedium,
@@ -262,6 +315,7 @@ internal fun ActivityEditRoute(
     activityId: ActivityId,
     onChanged: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
     val result by
@@ -292,6 +346,7 @@ internal fun ActivityEditRoute(
                     editor = editor,
                     categoryManager = categoryManager,
                     seed = current.seed,
+                    expensesOnly = expensesOnly,
                     onChanged = onChanged,
                     onBack = onBack,
                 )
@@ -304,14 +359,17 @@ private fun ActivityEditReadyRoute(
     editor: ActivityEditor,
     categoryManager: CategoryManager,
     seed: ActivityEditSeed,
+    expensesOnly: Boolean,
     onChanged: () -> Unit,
     onBack: () -> Unit,
 ) {
+    var date by rememberSaveable { mutableStateOf(seed.date.toString()) }
     var nameInput by rememberSaveable { mutableStateOf(seed.activity.name) }
     var amountInput by rememberSaveable { mutableStateOf(seed.amountInput) }
     var direction by rememberSaveable { mutableStateOf(seed.activity.direction) }
     var categoryIdValue by rememberSaveable { mutableStateOf(seed.activity.categoryId?.value) }
     var tags by rememberTagState(seed.activity.tags)
+    val existingTags by produceState(emptySet<Tag>(), editor) { value = editor.loadExistingTags() }
     var issue by remember { mutableStateOf<ActivityEditIssue?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showDeleteConfirmation by rememberSaveable { mutableStateOf(false) }
@@ -340,6 +398,9 @@ private fun ActivityEditReadyRoute(
     BackHandler(enabled = !busy && !showDeleteConfirmation, onBack = onBack)
     ActivityEditScreen(
         seed = seed,
+        expensesOnly = expensesOnly,
+        date = LocalDate.parse(date),
+        onDateChange = { date = it.toString() },
         nameInput = nameInput,
         amountInput = amountInput,
         direction = direction,
@@ -348,6 +409,7 @@ private fun ActivityEditReadyRoute(
         categoryId = categoryIdValue?.let(::CategoryId),
         categoryManager = categoryManager,
         tags = tags,
+        existingTags = existingTags,
         showDeleteConfirmation = showDeleteConfirmation,
         onNameChange = {
             nameInput = it
@@ -378,6 +440,7 @@ private fun ActivityEditReadyRoute(
                     direction = direction,
                     tags = tags,
                     categoryId = categoryIdValue?.let(::CategoryId),
+                    date = LocalDate.parse(date),
                 )
             }
         },
@@ -390,6 +453,7 @@ private fun ActivityEditReadyRoute(
                     direction = direction,
                     tags = tags,
                     categoryId = categoryIdValue?.let(::CategoryId),
+                    date = LocalDate.parse(date),
                 )
             }
         },
@@ -414,6 +478,7 @@ internal fun ActivityEditScreen(
     categoryId: CategoryId? = seed.activity.categoryId,
     categoryManager: CategoryManager? = null,
     tags: Set<Tag> = seed.activity.tags,
+    existingTags: Set<Tag> = emptySet(),
     showDeleteConfirmation: Boolean,
     onNameChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
@@ -426,6 +491,9 @@ internal fun ActivityEditScreen(
     onDeleteDismiss: () -> Unit,
     onDeleteConfirm: () -> Unit,
     onBack: () -> Unit,
+    expensesOnly: Boolean = false,
+    date: LocalDate = seed.date,
+    onDateChange: (LocalDate) -> Unit = {},
 ) {
     ActivityEditScaffold(
         title = stringResource(R.string.activity_edit_title),
@@ -458,43 +526,46 @@ internal fun ActivityEditScreen(
                 issue == ActivityEditIssue.InvalidAmount ||
                     issue == ActivityEditIssue.AmountMustBePositive,
         )
-        Text(
-            text = stringResource(R.string.activity_direction),
-            modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        val expenseColors = directionColors(Direction.EXPENSE)
-        val incomeColors = directionColors(Direction.INCOME)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FilterChip(
-                selected = direction == Direction.EXPENSE,
-                onClick = { onDirectionChange(Direction.EXPENSE) },
-                label = { Text(stringResource(R.string.activity_expense)) },
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = expenseColors.container,
-                        selectedLabelColor = expenseColors.onContainer,
-                    ),
+        if (!expensesOnly) {
+            Text(
+                text = stringResource(R.string.activity_direction),
+                modifier = Modifier.semantics { heading() },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
             )
-            FilterChip(
-                selected = direction == Direction.INCOME,
-                onClick = { onDirectionChange(Direction.INCOME) },
-                label = { Text(stringResource(R.string.activity_income)) },
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = incomeColors.container,
-                        selectedLabelColor = incomeColors.onContainer,
-                    ),
-            )
+            val expenseColors = directionColors(Direction.EXPENSE)
+            val incomeColors = directionColors(Direction.INCOME)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                FilterChip(
+                    selected = direction == Direction.EXPENSE,
+                    onClick = { onDirectionChange(Direction.EXPENSE) },
+                    label = { Text(stringResource(R.string.activity_expense)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = expenseColors.container,
+                            selectedLabelColor = expenseColors.onContainer,
+                        ),
+                )
+                FilterChip(
+                    selected = direction == Direction.INCOME,
+                    onClick = { onDirectionChange(Direction.INCOME) },
+                    label = { Text(stringResource(R.string.activity_income)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                    colors =
+                        FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = incomeColors.container,
+                            selectedLabelColor = incomeColors.onContainer,
+                        ),
+                )
+            }
         }
+        ActivityDateButton(date = date, enabled = !busy, onDateChange = onDateChange)
         categoryManager?.let { manager ->
             CategorySelector(
                 selectedCategoryId = categoryId,
@@ -505,6 +576,7 @@ internal fun ActivityEditScreen(
         }
         TagEditor(
             tags = tags,
+            existingTags = existingTags,
             enabled = !busy,
             onTagsChange = onTagsChange,
         )
@@ -742,14 +814,4 @@ private fun statusLabel(timing: ActivityTimingUi): String =
     )
 
 @Composable
-private fun timingLabel(timing: ActivityTimingUi): String =
-    when (timing) {
-        is ActivityTimingUi.ConfirmedDate ->
-            stringResource(R.string.activity_timing_confirmed, timing.date)
-
-        is ActivityTimingUi.PlannedDate ->
-            stringResource(R.string.activity_timing_planned_date, timing.date)
-
-        is ActivityTimingUi.PlannedMonth ->
-            stringResource(R.string.activity_timing_planned_month, timing.month)
-    }
+private fun timingLabel(timing: ActivityTimingUi): String = timing.displayText(LocalResources.current)

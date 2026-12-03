@@ -136,6 +136,18 @@ class RoomBudgetRepositoryTest {
         }
 
     @Test
+    fun `existing tag suggestions deduplicate current activity and recurring assignments`() =
+        runBlocking {
+            val activity = plannedExpense("groceries", 1_500).copy(tags = setOf(Tag("food"), Tag("shared")))
+            repository.createActivity(activity)
+            repository.createRecurringItem(recurringExpense("renewal", 2_000).copy(tags = setOf(Tag("annual"), Tag("shared"))))
+
+            assertEquals(setOf(Tag("food"), Tag("annual"), Tag("shared")), repository.loadAssignedTags())
+            repository.deleteActivity(activity.id)
+            assertEquals(setOf(Tag("annual"), Tag("shared")), repository.loadAssignedTags())
+        }
+
+    @Test
     fun `custom category deletion keeps financial records and moves them to Other`() =
         runBlocking {
             val category =
@@ -154,12 +166,101 @@ class RoomBudgetRepositoryTest {
             assertEquals(listOf(category), repository.loadCustomCategories())
             assertEquals(category.id, repository.loadActivity(activity.id)?.categoryId)
             assertEquals(category.id, repository.loadRecurringItems().single().categoryId)
-            assertFalse(repository.deleteCustomCategory(PredefinedCategory.HOUSING.id))
             assertTrue(repository.deleteCustomCategory(category.id))
 
             assertEquals(emptyList<CustomCategory>(), repository.loadCustomCategories())
             assertEquals(activity.copy(categoryId = null), repository.loadActivity(activity.id))
             assertEquals(recurring.copy(categoryId = null), repository.loadRecurringItems().single())
+        }
+
+    @Test
+    fun `editing and deleting a predefined parent preserves activity and clears its descendants`() =
+        runBlocking {
+            val parent = PredefinedCategory.TRANSPORT
+            val child = CustomCategory(CategoryId("custom_train"), "Rail travel", CategoryIcon.PUBLIC_TRANSPORT, parent.id)
+            repository.createCustomCategory(child)
+            repository.createActivity(plannedExpense("rail", 1234).copy(categoryId = child.id))
+            repository.createActivity(plannedExpense("fuel", 5678).copy(categoryId = PredefinedCategory.FUEL.id))
+            repository.saveRecurringItem(recurringExpense("commute", 100).copy(categoryId = parent.id))
+
+            val edited = CustomCategory(parent.id, "Getting around", CategoryIcon.BIKE)
+            assertTrue(repository.editCategory(edited))
+            assertTrue(edited in repository.loadCustomCategories())
+            assertTrue(repository.deleteCustomCategory(parent.id))
+            assertFalse(repository.deleteCustomCategory(parent.id))
+
+            val remaining = repository.loadCustomCategories()
+            assertTrue(remaining.any { it.id == parent.id && it.deleted })
+            assertTrue(remaining.any { it.id == PredefinedCategory.FUEL.id && it.deleted })
+            assertFalse(remaining.any { it.id == child.id })
+            assertEquals(listOf(null, null), repository.loadActivities().map { it.categoryId })
+            assertNull(repository.loadRecurringItems().single().categoryId)
+        }
+
+    @Test
+    fun `editing a transaction date moves its monthly assignment and retains its identity`() =
+        runBlocking {
+            val original = plannedExpense("purchase", 1234).confirm(Instant.parse("2026-09-03T12:00:00Z"))
+            repository.createActivity(original)
+            val date = LocalDate.of(2026, 8, 1)
+            val bookedAt = Instant.parse("2026-08-01T00:00:00Z")
+
+            repository.updateActivityDateAndDetails(
+                activityId = original.id,
+                name = "Backdated purchase",
+                direction = original.direction,
+                amount = original.amount,
+                tags = original.tags,
+                categoryId = original.categoryId,
+                date = date,
+                dateInstant = bookedAt,
+                confirm = false,
+            )
+
+            val stored = repository.loadActivities().single()
+            assertEquals(original.id, stored.id)
+            assertEquals(original.accountId, stored.accountId)
+            assertEquals(original.source, stored.source)
+            assertEquals(BudgetMonth(YearMonth.from(date)), stored.budgetMonth)
+            assertEquals(bookedAt, stored.bookedAt)
+        }
+
+    @Test
+    fun `a moved recurring expense is posted once on its edited date`() =
+        runBlocking {
+            val definition = recurringExpense("commute", 1_234)
+            repository.saveRecurringItem(definition)
+            val activity = recurringExpenseActivity("record", "commute", 1_234)
+            repository.createActivity(activity)
+            val moved = LocalDate.of(2026, 10, 7)
+            val expectedBooking = moved.atStartOfDay(ZoneOffset.UTC).toInstant()
+            repository.updateActivityDateAndDetails(
+                activityId = activity.id,
+                name = activity.name,
+                direction = activity.direction,
+                amount = activity.amount,
+                tags = activity.tags,
+                categoryId = activity.categoryId,
+                date = moved,
+                dateInstant = expectedBooking,
+                confirm = false,
+            )
+
+            val previousBooking = Instant.parse("2026-09-01T00:00:00Z")
+            val generated = activity.copy(id = ActivityId("candidate")).confirm(previousBooking)
+            repository.reconcileRecurringOccurrences(
+                listOf(generated),
+                setOf(definition.id),
+                LocalDate.of(2026, 9, 3),
+                ZoneOffset.UTC,
+            )
+            assertEquals(ActivityState.PLANNED, repository.loadActivities().single().state)
+
+            repository.reconcileRecurringOccurrences(emptyList(), setOf(definition.id), moved, ZoneOffset.UTC)
+            val posted = repository.loadActivities().single()
+            assertEquals(activity.id, posted.id)
+            assertEquals(expectedBooking, posted.bookedAt)
+            assertEquals(BudgetMonth(YearMonth.from(moved)), posted.budgetMonth)
         }
 
     @Test

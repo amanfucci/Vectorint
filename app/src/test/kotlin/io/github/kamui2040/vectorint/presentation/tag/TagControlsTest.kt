@@ -64,4 +64,27 @@ class TagControlsTest {
             assertEquals(setOf(Tag("shared")), tags)
         }
     }
+
+    @Test
+    fun `typing filters existing tags and tapping reuses the original label`() {
+        var tags by mutableStateOf(setOf(Tag("already assigned")))
+        compose.setContent {
+            VectorintTheme {
+                TagEditor(
+                    tags = tags,
+                    enabled = true,
+                    onTagsChange = { tags = it },
+                    existingTags = setOf(Tag("Cafés"), Tag("travel"), Tag("already assigned")),
+                )
+            }
+        }
+
+        compose.onNodeWithText("Existing tags").assertIsDisplayed()
+        compose.onNodeWithText("New tag").performTextInput("CAF")
+        compose.onNodeWithText("travel").assertDoesNotExist()
+        compose.onNodeWithText("Cafés").performClick()
+        compose.runOnIdle { assertEquals(setOf(Tag("already assigned"), Tag("Cafés")), tags) }
+        compose.onNodeWithText("Cafés").assertIsDisplayed()
+        compose.onNodeWithText("travel").assertIsDisplayed()
+    }
 }

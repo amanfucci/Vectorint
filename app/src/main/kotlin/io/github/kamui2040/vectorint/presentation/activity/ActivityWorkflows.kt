@@ -4,8 +4,8 @@ import io.github.kamui2040.vectorint.core.ActivityEntry
 import io.github.kamui2040.vectorint.core.ActivityId
 import io.github.kamui2040.vectorint.core.ActivityState
 import io.github.kamui2040.vectorint.core.BudgetMonth
+import io.github.kamui2040.vectorint.core.CategoryCatalog
 import io.github.kamui2040.vectorint.core.CategoryId
-import io.github.kamui2040.vectorint.core.CustomCategory
 import io.github.kamui2040.vectorint.core.Direction
 import io.github.kamui2040.vectorint.core.Money
 import io.github.kamui2040.vectorint.core.Tag
@@ -20,44 +20,6 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
-
-internal sealed interface ActivityHistoryUiState {
-    data object Loading : ActivityHistoryUiState
-
-    data object Empty : ActivityHistoryUiState
-
-    data class Ready(
-        val items: List<ActivityHistoryItemUi>,
-        val customCategories: List<CustomCategory> = emptyList(),
-    ) : ActivityHistoryUiState
-
-    data object LoadFailed : ActivityHistoryUiState
-}
-
-internal data class ActivityHistoryItemUi(
-    val id: ActivityId,
-    val name: String,
-    val direction: Direction,
-    val amount: String,
-    val timing: ActivityTimingUi,
-    val accountName: String = "Main",
-    val categoryId: CategoryId? = null,
-    val tags: List<String> = emptyList(),
-)
-
-internal sealed interface ActivityTimingUi {
-    data class PlannedDate(
-        val date: String,
-    ) : ActivityTimingUi
-
-    data class PlannedMonth(
-        val month: String,
-    ) : ActivityTimingUi
-
-    data class ConfirmedDate(
-        val date: String,
-    ) : ActivityTimingUi
-}
 
 internal interface ActivityDisplayFormatter {
     fun formatMoney(money: Money): String
@@ -84,7 +46,7 @@ internal class ActivityHistoryLoader(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val occurrenceUpdater: RecurringOccurrenceUpdater = RecurringOccurrenceUpdater { _, _ -> emptyList() },
 ) {
-    suspend fun load(): ActivityHistoryUiState =
+    suspend fun load(expensesOnly: Boolean = false): ActivityHistoryUiState =
         try {
             val zoneId = zoneIdProvider()
             val snapshot = budgetRepository.loadBudgetSnapshot()
@@ -103,11 +65,14 @@ internal class ActivityHistoryLoader(
             val activities =
                 (generatedOccurrences + budgetRepository.loadActivities())
                     .distinctBy { it.id }
+                    .filter { !expensesOnly || it.direction == Direction.EXPENSE }
             val accountNames = accounts.associate { it.id to it.name }
             require(activities.all { it.accountId in accountNames }) { "Activity account assignment is unknown" }
             if (activities.isEmpty()) {
                 ActivityHistoryUiState.Empty
             } else {
+                val customCategories = budgetRepository.loadCustomCategories()
+                val catalog = CategoryCatalog(customCategories)
                 ActivityHistoryUiState.Ready(
                     items =
                         activities
@@ -116,18 +81,15 @@ internal class ActivityHistoryLoader(
                                     .thenByDescending { it.bookedAt }
                                     .thenBy { it.id.value },
                             ).map { activity ->
-                                ActivityHistoryItemUi(
-                                    id = activity.id,
-                                    name = activity.name,
-                                    direction = activity.direction,
-                                    amount = formatter.formatMoney(activity.amount),
-                                    timing = activity.toTimingUi(formatter, zoneId),
+                                activity.toHistoryUi(
+                                    formatter = formatter,
+                                    zoneId = zoneId,
                                     accountName = checkNotNull(accountNames[activity.accountId]),
-                                    categoryId = activity.categoryId,
-                                    tags = activity.tags.toSortedLabels(),
+                                    categoryRootId = catalog.rootId(activity.categoryId),
                                 )
                             },
-                    customCategories = budgetRepository.loadCustomCategories(),
+                    customCategories = customCategories,
+                    accounts = accountNames.mapKeys { it.key.value },
                 )
             }
         } catch (cancellation: CancellationException) {
@@ -141,6 +103,7 @@ internal data class ActivityEditSeed(
     val activity: ActivityEntry,
     val amountInput: String,
     val timing: ActivityTimingUi,
+    val date: LocalDate = activity.expectedOn ?: activity.budgetMonth.value.atDay(1),
 )
 
 internal sealed interface ActivityEditLoadResult {
@@ -178,6 +141,15 @@ internal class ActivityEditor(
     private val clock: Clock = Clock.systemDefaultZone(),
     private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() },
 ) {
+    suspend fun loadExistingTags(): Set<Tag> =
+        try {
+            budgetRepository.loadAssignedTags()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptySet()
+        }
+
     suspend fun load(activityId: ActivityId): ActivityEditLoadResult =
         try {
             val activity =
@@ -188,6 +160,7 @@ internal class ActivityEditor(
                     activity = activity,
                     amountInput = moneyAdapter.formatInput(activity.amount),
                     timing = activity.toTimingUi(formatter, zoneIdProvider()),
+                    date = activity.historyDate(zoneIdProvider()),
                 ),
             )
         } catch (cancellation: CancellationException) {
@@ -203,6 +176,7 @@ internal class ActivityEditor(
         direction: Direction,
         tags: Set<Tag> = seed.activity.tags,
         categoryId: CategoryId? = seed.activity.categoryId,
+        date: LocalDate? = null,
     ): ActivityMutationResult =
         mutate {
             val name = nameInput.trim()
@@ -212,14 +186,28 @@ internal class ActivityEditor(
                 ActivityAmountResult.MustBePositive -> ActivityMutationResult.AmountMustBePositive
                 is ActivityAmountResult.Valid -> {
                     val updated =
-                        budgetRepository.updateActivityDetails(
-                            activityId = seed.activity.id,
-                            name = name,
-                            direction = direction,
-                            amount = amount.money,
-                            categoryId = categoryId,
-                            tags = tags,
-                        )
+                        if (date != null && date != seed.date) {
+                            budgetRepository.updateActivityDateAndDetails(
+                                activityId = seed.activity.id,
+                                name = name,
+                                direction = direction,
+                                amount = amount.money,
+                                tags = tags,
+                                categoryId = categoryId,
+                                date = date,
+                                dateInstant = date.atStartOfDay(zoneIdProvider()).toInstant(),
+                                confirm = false,
+                            )
+                        } else {
+                            budgetRepository.updateActivityDetails(
+                                activityId = seed.activity.id,
+                                name = name,
+                                direction = direction,
+                                amount = amount.money,
+                                categoryId = categoryId,
+                                tags = tags,
+                            )
+                        }
                     if (updated != null) {
                         ActivityMutationResult.Saved
                     } else {
@@ -236,6 +224,7 @@ internal class ActivityEditor(
         direction: Direction,
         tags: Set<Tag> = seed.activity.tags,
         categoryId: CategoryId? = seed.activity.categoryId,
+        date: LocalDate? = null,
     ): ActivityMutationResult =
         mutate {
             val name = nameInput.trim()
@@ -245,15 +234,29 @@ internal class ActivityEditor(
                 ActivityAmountResult.MustBePositive -> ActivityMutationResult.AmountMustBePositive
                 is ActivityAmountResult.Valid -> {
                     val confirmed =
-                        budgetRepository.updateAndConfirmActivity(
-                            activityId = seed.activity.id,
-                            name = name,
-                            direction = direction,
-                            amount = amount.money,
-                            categoryId = categoryId,
-                            tags = tags,
-                            bookedAt = clock.instant(),
-                        )
+                        if (date != null && date != seed.date) {
+                            budgetRepository.updateActivityDateAndDetails(
+                                activityId = seed.activity.id,
+                                name = name,
+                                direction = direction,
+                                amount = amount.money,
+                                tags = tags,
+                                categoryId = categoryId,
+                                date = date,
+                                dateInstant = date.atStartOfDay(zoneIdProvider()).toInstant(),
+                                confirm = true,
+                            )
+                        } else {
+                            budgetRepository.updateAndConfirmActivity(
+                                activityId = seed.activity.id,
+                                name = name,
+                                direction = direction,
+                                amount = amount.money,
+                                categoryId = categoryId,
+                                tags = tags,
+                                bookedAt = clock.instant(),
+                            )
+                        }
                     if (confirmed == null) {
                         ActivityMutationResult.Missing
                     } else {
@@ -310,10 +313,33 @@ private sealed interface ActivityAmountResult {
     data object MustBePositive : ActivityAmountResult
 }
 
-private fun ActivityEntry.historyDate(zoneId: ZoneId): LocalDate =
+internal fun ActivityEntry.historyDate(zoneId: ZoneId): LocalDate =
     bookedAt?.atZone(zoneId)?.toLocalDate()
         ?: expectedOn
         ?: budgetMonth.value.atDay(1)
+
+internal fun ActivityEntry.toHistoryUi(
+    formatter: ActivityDisplayFormatter,
+    zoneId: ZoneId,
+    accountName: String,
+    categoryRootId: CategoryId?,
+): ActivityHistoryItemUi {
+    val date = historyDate(zoneId)
+    return ActivityHistoryItemUi(
+        id = id,
+        name = name,
+        direction = direction,
+        amount = formatter.formatMoney(amount),
+        timing = toTimingUi(formatter, zoneId),
+        accountName = accountName,
+        accountId = accountId,
+        categoryId = categoryId,
+        categoryRootId = categoryRootId,
+        tags = tags.toSortedLabels(),
+        dateStart = date,
+        dateEnd = if (bookedAt == null && expectedOn == null) budgetMonth.value.atEndOfMonth() else date,
+    )
+}
 
 private fun ActivityEntry.toTimingUi(
     formatter: ActivityDisplayFormatter,

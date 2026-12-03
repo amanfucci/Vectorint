@@ -82,6 +82,7 @@ internal fun SettingsRoute(
     onSaved: () -> Unit,
     onRestored: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenCategories: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var loadKey by remember { mutableIntStateOf(0) }
@@ -112,6 +113,7 @@ internal fun SettingsRoute(
                     onSaved = onSaved,
                     onRestored = onRestored,
                     onOpenAbout = onOpenAbout,
+                    onOpenCategories = onOpenCategories,
                     onBack = onBack,
                 )
             }
@@ -129,9 +131,11 @@ private fun SettingsReadyRoute(
     onSaved: () -> Unit,
     onRestored: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenCategories: (() -> Unit)?,
     onBack: () -> Unit,
 ) {
     var page by rememberSaveable { mutableStateOf(SettingsPage.ROOT) }
+    var expensesOnly by rememberSaveable { mutableStateOf(settings.expensesOnly) }
     var includeExpectedIncome by rememberSaveable { mutableStateOf(settings.includeExpectedIncome) }
     var themeMode by rememberSaveable { mutableStateOf(settings.themeMode) }
     var colorPalette by rememberSaveable { mutableStateOf(settings.colorPalette) }
@@ -261,6 +265,11 @@ private fun SettingsReadyRoute(
     }
 
     SettingsScreen(
+        expensesOnly = expensesOnly,
+        onExpensesOnlyChange = {
+            expensesOnly = it
+            saveFailed = false
+        },
         includeExpectedIncome = includeExpectedIncome,
         themeMode = themeMode,
         colorPalette = colorPalette,
@@ -298,6 +307,7 @@ private fun SettingsReadyRoute(
                 when (
                     editor.save(
                         UserSettings(
+                            expensesOnly = expensesOnly,
                             includeExpectedIncome = includeExpectedIncome,
                             themeMode = themeMode,
                             colorPalette = colorPalette,
@@ -375,6 +385,7 @@ private fun SettingsReadyRoute(
             saveAutoBackupConfiguration(autoBackupConfiguration.copy(interval = it))
         },
         onOpenAbout = onOpenAbout,
+        onOpenCategories = onOpenCategories,
         onDismiss = onBack,
     )
 
@@ -409,6 +420,8 @@ internal fun SettingsScreen(
     colorPalette: ColorPalette = ColorPalette.ORBIT,
     language: AppLanguage = AppLanguage.FOLLOW_DEVICE,
     page: SettingsPage = SettingsPage.ROOT,
+    expensesOnly: Boolean = false,
+    onExpensesOnlyChange: (Boolean) -> Unit = {},
     saving: Boolean,
     saveFailed: Boolean,
     backupState: BackupUiState = BackupUiState.IDLE,
@@ -432,6 +445,7 @@ internal fun SettingsScreen(
     onAutoBackupAppBackgroundChange: (Boolean) -> Unit = {},
     onAutoBackupIntervalChange: (AutoBackupInterval) -> Unit = {},
     onOpenAbout: () -> Unit = {},
+    onOpenCategories: (() -> Unit)? = null,
     onDismiss: () -> Unit = {},
 ) {
     val backupBusy = backupState == BackupUiState.WORKING
@@ -449,7 +463,8 @@ internal fun SettingsScreen(
     val pageHelp =
         when (page) {
             SettingsPage.LANGUAGE -> stringResource(R.string.settings_language_body)
-            SettingsPage.CALCULATION -> stringResource(R.string.settings_include_expected_income_body)
+            SettingsPage.CALCULATION ->
+                if (expensesOnly) null else stringResource(R.string.settings_include_expected_income_body)
             SettingsPage.DATA -> stringResource(R.string.settings_backup_body)
             SettingsPage.ROOT,
             SettingsPage.APPEARANCE,
@@ -523,6 +538,7 @@ internal fun SettingsScreen(
                     enabled = !busy,
                     onPageChange = onPageChange,
                     onOpenAbout = onOpenAbout,
+                    onOpenCategories = onOpenCategories,
                 )
 
             SettingsPage.APPEARANCE ->
@@ -545,6 +561,8 @@ internal fun SettingsScreen(
 
             SettingsPage.CALCULATION ->
                 SettingsCalculationPage(
+                    expensesOnly = expensesOnly,
+                    onExpensesOnlyChange = onExpensesOnlyChange,
                     includeExpectedIncome = includeExpectedIncome,
                     enabled = !busy,
                     saving = saving,
@@ -588,6 +606,7 @@ private fun SettingsRootPage(
     enabled: Boolean,
     onPageChange: (SettingsPage) -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenCategories: (() -> Unit)?,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -619,6 +638,14 @@ private fun SettingsRootPage(
                 onClick = { onPageChange(SettingsPage.DATA) },
             )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            if (onOpenCategories != null) {
+                SettingsMenuRow(
+                    title = stringResource(R.string.category_section),
+                    enabled = enabled,
+                    onClick = onOpenCategories,
+                )
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            }
             SettingsMenuRow(
                 title = stringResource(R.string.about_title),
                 enabled = enabled,
@@ -683,36 +710,27 @@ private fun SettingsLanguagePage(
 
 @Composable
 private fun SettingsCalculationPage(
+    expensesOnly: Boolean,
+    onExpensesOnlyChange: (Boolean) -> Unit,
     includeExpectedIncome: Boolean,
     enabled: Boolean,
     saving: Boolean,
     onIncludeExpectedIncomeChange: (Boolean) -> Unit,
     onSave: () -> Unit,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .toggleable(
-                        value = includeExpectedIncome,
-                        enabled = enabled,
-                        role = Role.Switch,
-                        onValueChange = onIncludeExpectedIncomeChange,
-                    ).padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                SettingsSectionTitle(stringResource(R.string.settings_include_expected_income))
-            }
-            Switch(
+    SettingsChoiceCard {
+        SettingsSwitchRow(
+            label = stringResource(R.string.expenses_only_title),
+            checked = expensesOnly,
+            enabled = enabled,
+            onCheckedChange = onExpensesOnlyChange,
+        )
+        if (!expensesOnly) {
+            SettingsSwitchRow(
+                label = stringResource(R.string.settings_include_expected_income),
                 checked = includeExpectedIncome,
-                onCheckedChange = null,
                 enabled = enabled,
+                onCheckedChange = onIncludeExpectedIncomeChange,
             )
         }
     }

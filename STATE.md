@@ -1,22 +1,32 @@
-# State on main
+# State on feature/expenses-only
 
-**Established from source.** This is the default branch of the fork. The
-handoff covers source at `717c458aea8471cec2e0f45ad64667dd33c03ac6`, which
-matches the shared upstream commit. It contains the Available now budgeting
-workflow, accounts, activities and recurrence with reminders, local JSON and
-automatic backups, and the six-language localization baseline. The app declares
-version 0.0.12 (code 13). Room is v6 and backups are v7. This baseline predates
-the Issue 29 and Expenses Only features and does not contain their workflows.
-[Source tree](https://github.com/amanfucci/Vectorint/tree/717c458)
+**Established from source and history.** The handoff baseline is
+`d4468d193ae2e2664cf3f350f42e73bf8a19e1a7`, at
+version 0.0.12 (code 13).
 
-**Verification.** GitHub branch metadata, source history, schema files, and backup
-constants were inspected. No fresh APK build or device run was performed on
-this branch for the handoff. The source version number does not establish a
-published release of this fork.
+| Source commit | Completed work |
+| --- | --- |
+| [`db6542e`](https://github.com/amanfucci/Vectorint/commit/db6542e) | Added Expenses Only, monthly Home and widget expenses, dated and next-month activity creation, date editing and monthly recurrence, category and subcategory edits, History filters and retained edit state, Overview filters and interactive category cards, spending trends, first-setup daily backups, Room v7 and backup v8, and Compose updates. |
+| [`d29555a`](https://github.com/amanfucci/Vectorint/commit/d29555a) | Added installable, signature-verified debug APK builds on pushes to this branch. |
+| [`e3e1893`](https://github.com/amanfucci/Vectorint/commit/e3e1893) | Added existing tag suggestions to Edit activity and a chart-free monthly PDF using the selected Overview filters with all matching activity details. |
+| [`d4468d1`](https://github.com/amanfucci/Vectorint/commit/d4468d1) | Documented fork divergence, AI assistance, feature use, and six screenshots captured from the app using synthetic expenses. |
 
-**Open work.** Maintain the upstream-derived baseline unless the maintainer
-chooses a merge or release direction. Feature QA applies on its implementation
-branches. [Open questions](TASKS.md)
+**Verified results.** Historical JDK 21 validation for the report changes
+passed `ktlintCheck`, `testDebugUnitTest`, `assembleDebug`, and `lintDebug`.
+The tracked tests include report contents, empty-month handling, pagination,
+migration, and legacy backup decoding. The screenshot capture ran the app in a
+host-side Android UI test with synthetic data. GitHub Markdown rendered all six
+images, and the six image blobs were checked against the remote. The prior
+README commit passed the debug APK workflow and contained the named debug
+artifact at handoff.
+[Report tests](https://github.com/amanfucci/Vectorint/blob/e3e1893/app/src/test/kotlin/io/github/kamui2040/vectorint/presentation/overview/MonthlyExpenseReportTest.kt) ·
+[GitHub Actions run](https://github.com/amanfucci/Vectorint/actions/runs/47068528366)
+
+**Incomplete verification and known discrepancy.** Physical-device PDF writing
+and viewing, long-running Android backup scheduling, and assistive-technology
+checks have no result recorded here. The unreleased changelog still describes
+the earlier History category and direction controls. No runtime defect was
+reproduced during this documentation handoff. [Verification tasks](TASKS.md)
 
 ## Branch map
 

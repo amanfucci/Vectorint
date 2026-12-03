@@ -23,6 +23,7 @@ object ExpenseBreakdownCalculator {
         month: BudgetMonth,
         activity: List<ActivityEntry>,
         knownCategoryIds: Set<CategoryId>,
+        categoryRoot: (CategoryId?) -> CategoryId? = PredefinedCategory::rootId,
     ): ExpenseBreakdownResult {
         val reasons =
             buildSet {
@@ -52,13 +53,13 @@ object ExpenseBreakdownCalculator {
             val totalsByCategory = linkedMapOf<CategoryId?, Long>()
             activity
                 .asSequence()
-                .filter { it.budgetMonth == month && it.direction == Direction.EXPENSE }
-                .filter { it.amount.minorUnits > 0L }
+                .filter { it.isOverviewExpense(month) }
                 .forEach { entry ->
                     totalMinorUnits = Math.addExact(totalMinorUnits, entry.amount.minorUnits)
-                    totalsByCategory[entry.categoryId] =
+                    val rootId = categoryRoot(entry.categoryId)
+                    totalsByCategory[rootId] =
                         Math.addExact(
-                            totalsByCategory[entry.categoryId] ?: 0L,
+                            totalsByCategory[rootId] ?: 0L,
                             entry.amount.minorUnits,
                         )
                 }
@@ -81,3 +82,6 @@ object ExpenseBreakdownCalculator {
         }
     }
 }
+
+internal fun ActivityEntry.isOverviewExpense(month: BudgetMonth): Boolean =
+    budgetMonth == month && direction == Direction.EXPENSE && amount.minorUnits > 0L

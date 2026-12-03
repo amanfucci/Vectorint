@@ -75,10 +75,10 @@ internal class BackupCoordinator(
 
         return withContext(NonCancellable) {
             val settingsToRestore =
-                if (candidate.sourceVersion >= 4) {
-                    candidate.settings
-                } else {
-                    previousSettings.copy(includeExpectedIncome = candidate.settings.includeExpectedIncome)
+                when {
+                    candidate.sourceVersion >= 8 -> candidate.settings
+                    candidate.sourceVersion >= 4 -> candidate.settings.copy(expensesOnly = previousSettings.expensesOnly)
+                    else -> previousSettings.copy(includeExpectedIncome = candidate.settings.includeExpectedIncome)
                 }
             try {
                 dataRepository.replaceBackupData(candidate.data)

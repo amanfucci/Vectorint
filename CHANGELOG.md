@@ -4,6 +4,16 @@ All notable user-facing changes will be recorded here.
 
 ## 0.0.12 - Unreleased
 
+- Reuse existing tags directly from the activity editor.
+- Save a printable monthly PDF from Overview with the selected filters, category
+  totals and shares, and every matching activity.
+- Expand Overview expense categories to show each activity's name, amount,
+  planned or confirmed date, and subcategory where assigned.
+- Filter History by category (including subcategories), date range, tags, and
+  income or expense. Combine filters and clear them in one action.
+- Add 30 predefined second-level categories and 22 additional rounded icons to
+  the category library. Keep custom categories and existing assignments intact.
+
 - Tighten About into a smaller, easier-to-scan card with a current-version
   changelog, clear licence details, and labelled links for the repository, app
   website, main website, and Ko-fi support.

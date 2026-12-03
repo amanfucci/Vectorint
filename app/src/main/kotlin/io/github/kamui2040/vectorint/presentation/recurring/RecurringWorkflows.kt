@@ -108,9 +108,9 @@ internal class RecurringListLoader(
     private val formatter: RecurringMoneyFormatter,
     private val scheduleAdapter: RecurringScheduleInputAdapter = RegionalRecurringScheduleInputAdapter(),
 ) {
-    suspend fun load(): RecurringListUiState =
+    suspend fun load(expensesOnly: Boolean = false): RecurringListUiState =
         try {
-            val items = budgetRepository.loadRecurringItems()
+            val items = budgetRepository.loadRecurringItems().filter { !expensesOnly || it.direction == Direction.EXPENSE }
             val accounts = budgetRepository.loadAccounts()
             val accountNames = accounts.associate { it.id to it.name }
             require(items.all { it.accountId in accountNames }) { "Recurring account assignment is unknown" }

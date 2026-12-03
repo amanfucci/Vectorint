@@ -30,6 +30,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -519,6 +520,50 @@ class VectorintDatabaseTest {
             db.query("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'current_funds'").use { cursor ->
                 cursor.moveToFirst()
                 assertEquals(0, cursor.getInt(0))
+            }
+        }
+    }
+
+    @Test
+    fun `version six custom categories and assignments survive the hierarchy migration`() {
+        val helper =
+            FrameworkSQLiteOpenHelperFactory().create(
+                SupportSQLiteOpenHelper.Configuration
+                    .builder(RuntimeEnvironment.getApplication())
+                    .name(null)
+                    .callback(
+                        object : SupportSQLiteOpenHelper.Callback(6) {
+                            override fun onCreate(db: SupportSQLiteDatabase) {
+                                db.execSQL("CREATE TABLE activities (id TEXT NOT NULL PRIMARY KEY)")
+                                db.execSQL("CREATE TABLE recurring_items (id TEXT NOT NULL PRIMARY KEY)")
+                                VectorintDatabase.MIGRATION_3_4.migrate(db)
+                            }
+
+                            override fun onUpgrade(
+                                db: SupportSQLiteDatabase,
+                                oldVersion: Int,
+                                newVersion: Int,
+                            ) = Unit
+                        },
+                    ).build(),
+            )
+        helper.use {
+            val db = it.writableDatabase
+            db.execSQL("INSERT INTO custom_categories (id, name, icon) VALUES ('custom_bike', 'Cycling', 'bike')")
+            db.execSQL("INSERT INTO activities (id, category_id) VALUES ('ride', 'custom_bike')")
+
+            VectorintDatabase.MIGRATION_6_7.migrate(db)
+
+            db.query("SELECT name, icon, parent_id, deleted FROM custom_categories WHERE id = 'custom_bike'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("Cycling", cursor.getString(0))
+                assertEquals("bike", cursor.getString(1))
+                assertTrue(cursor.isNull(2))
+                assertEquals(0, cursor.getInt(3))
+            }
+            db.query("SELECT category_id FROM activities WHERE id = 'ride'").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("custom_bike", cursor.getString(0))
             }
         }
     }
