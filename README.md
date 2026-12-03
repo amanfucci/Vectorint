@@ -1,5 +1,7 @@
 # Vectorint — Expenses Only fork
 
+This branch documents the original Expenses Only preview. It includes the monthly PDF report, activity tag suggestions, and both app modes. For consolidated versions, see the [default branch](https://github.com/amanfucci/Vectorint/tree/main) and the [fork releases](https://github.com/amanfucci/Vectorint/releases).
+
 Vectorint is a local-first Android app for tracking expenses and managing a
 budget. This is the **divergent `amanfucci/Vectorint` fork** of K2040’s Vectorint.
 The `feature/expenses-only` branch adds a workflow for tracking expenses without
