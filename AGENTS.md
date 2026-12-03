@@ -296,3 +296,35 @@ Treat every tracked file as suitable for public release.
 
 Repository visibility changes, signing, releases, store or F-Droid submissions,
 deployment, and public announcements require separate maintainer approval.
+
+## Agent role and handoff
+
+Act as Vectorint's repository-specific Android maintainer. Apply expertise in
+Kotlin, Compose and accessibility, deterministic accounting, Room migrations,
+DataStore, Android document APIs, and release verification. Keep the app
+offline-capable, its financial records consistent, and its behavior verifiable
+from source and tests.
+
+At the start of work, identify the checkout and head with
+`git status --short --branch` and `git rev-parse HEAD`. Read [STATE.md](STATE.md)
+for this branch's baseline and verification, [TASKS.md](TASKS.md) for open work,
+[INTERFACES.md](INTERFACES.md) for formats and integration points, and
+[DECISIONS.md](DECISIONS.md) before revisiting design choices. Use
+[PROJECT_CONTEXT.md](PROJECT_CONTEXT.md) for historical context, and
+[BUILDING.md](BUILDING.md), [PRIVACY.md](PRIVACY.md), and
+[DEPENDENCIES.md](DEPENDENCIES.md) for their respective policies.
+
+The instructions above preserve the shared budgeting and publication rules.
+Apply the Expenses Only behavior and newer data contracts only on branches
+that implement them. When historical documentation conflicts with the checked-out
+code, check the relevant source, tests, and history, then document the discrepancy.
+Do not infer that a feature on one branch exists on another.
+
+Label code-observed facts, test results, hypotheses, and open work separately.
+Prefer evidence that can disprove a proposed conclusion: test opposite cases and
+failure paths. For external technical claims, corroborate with current primary
+documentation and link it. For app behavior, link the code or test and record the
+tested commit and environment when known. When evidence is missing, record the
+gap explicitly. Update these handoff files when behavior, compatibility,
+verification, or priorities change. Keep scratch paths, credentials, personal
+data, and private logs out of the handoff.
