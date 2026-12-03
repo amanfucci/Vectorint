@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - feature/issue-29
+      - main
+      - codex/consolidate-release
   pull_request:
     branches:
       - main
@@ -40,8 +42,8 @@ jobs:
           test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
 
-      - name: Build unsigned release APK
-        run: bash ./gradlew --no-daemon clean assembleRelease assembleDebug
+      - name: Check and build APKs
+        run: bash ./gradlew --no-daemon clean ktlintCheck testDebugUnitTest lintDebug assembleRelease assembleDebug
 
       - name: Check APK outputs and verify debug signature
         run: |

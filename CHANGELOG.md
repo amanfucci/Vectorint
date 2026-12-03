@@ -2,17 +2,20 @@
 
 All notable user-facing changes will be recorded here.
 
-## 0.0.12 - Unreleased
+## 0.1.0 — Fork preview
 
+- Switch between Expenses Only and Budgeting while retaining balances and income.
+- Add editable transaction dates, planning for next month, and monthly
+  recurrence. Manage the built-in and custom category hierarchy together.
+- Combine History filters for date, top-level category, account, and tags. Use
+  the direction filter in Budgeting. Returning from an edit preserves filters.
+- Expand Overview expense categories, edit matching activities, and explore
+  monthly spending trends. Export the filtered overview as a paginated PDF.
 - Reuse existing tags directly from the activity editor.
-- Save a printable monthly PDF from Overview with the selected filters, category
-  totals and shares, and every matching activity.
-- Expand Overview expense categories to show each activity's name, amount,
-  planned or confirmed date, and subcategory where assigned.
-- Filter History by category (including subcategories), date range, tags, and
-  income or expense. Combine filters and clear them in one action.
-- Add 30 predefined second-level categories and 22 additional rounded icons to
-  the category library. Keep custom categories and existing assignments intact.
+- Default to daily backups when a folder is first chosen. Use JSON backup v8
+  for the mode and category hierarchy. Keep import support for older backups.
+
+## 0.0.12 — Prior source baseline
 
 - Tighten About into a smaller, easier-to-scan card with a current-version
   changelog, clear licence details, and labelled links for the repository, app

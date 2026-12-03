@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.kamui2040.vectorint"
         minSdk = 23
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.0.12"
+        versionCode = 14
+        versionName = "0.1.0"
     }
 
     buildFeatures {

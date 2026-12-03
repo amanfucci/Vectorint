@@ -2,8 +2,8 @@
 
 Vectorint is a local-first Android app for tracking expenses and managing a
 budget. This is the **divergent `amanfucci/Vectorint` fork** of K2040’s Vectorint.
-The `feature/expenses-only` branch adds a workflow for tracking expenses without
-maintaining an account balance. [Upstream project][upstream] · [Shared
+Fork version 0.1.0 adds a workflow for tracking expenses without maintaining
+an account balance. The default branch combines the fork’s feature branches. [Upstream project][upstream] · [Shared
 baseline][baseline] · [Fork changes][diff]
 
 ## Two ways to use Vectorint
@@ -86,11 +86,10 @@ Raven artwork and K2040 creator logo. See the licence details below.
 
 ## Get the fork or build it locally
 
-The fork supports **Android 6.0 and newer**. For a test build, open a successful
-run of **Build debug APK** for `feature/expenses-only` and download
-`vectorint-debug-installable` from **Artifacts**. Extract `app-debug.apk` from the
-ZIP. The debug build uses the `.debug` application ID, so Android stores its data
-separately from the production app. [Fork debug builds][actions] ·
+The fork supports **Android 6.0 and newer**. For a test build, check the
+[fork GitHub releases][releases]. The debug build uses the `.debug`
+application ID, so Android stores its data separately from the production app.
+Export a backup before switching between debug builds with different signatures.
 [Upstream F-Droid listing][fdroid]
 
 To build and validate locally, install JDK 21, Android SDK Platform 37, and
@@ -118,10 +117,10 @@ by K2040. [Raven artwork][raven] · [CC BY 4.0 terms][art-license] ·
 
 [upstream]: https://github.com/Kamui2040/Vectorint
 [baseline]: https://github.com/Kamui2040/Vectorint/commit/717c458aea8471cec2e0f45ad64667dd33c03ac6
-[diff]: https://github.com/amanfucci/Vectorint/compare/main...feature/expenses-only
+[diff]: https://github.com/amanfucci/Vectorint/compare/717c458...main
 [changelog]: CHANGELOG.md
 [privacy]: PRIVACY.md
-[actions]: https://github.com/amanfucci/Vectorint/actions/workflows/build-debug-apk.yml?query=branch%3Afeature%2Fexpenses-only
+[releases]: https://github.com/amanfucci/Vectorint/releases
 [fdroid]: https://f-droid.org/packages/io.github.kamui2040.vectorint/
 [building]: BUILDING.md
 [dependencies]: DEPENDENCIES.md

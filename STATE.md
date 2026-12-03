@@ -1,6 +1,8 @@
-# State on feature/expenses-only
+# State of the 0.1.0 consolidation
 
-**Established from source and history.** The handoff baseline is
+**Established from source and history.** The release candidate combines both
+feature branches and the previous default branch. The candidate version is
+0.1.0 (Android version code 14). The prior Expenses Only handoff baseline is
 `d4468d193ae2e2664cf3f350f42e73bf8a19e1a7`, at
 version 0.0.12 (code 13).
 
