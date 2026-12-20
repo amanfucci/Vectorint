@@ -109,6 +109,8 @@ Copyright 2026 K2040 for the upstream project. Vectorint source is licensed unde
 GPL-3.0-only. Third-party dependencies retain their own licences. [Source
 licence][license] · [Third-party notices][notices]
 
+The fork changes were co-authored by [@amanfucci](https://github.com/amanfucci).
+
 The Vectorint Raven artwork is copyright 2026 K2040 and licensed separately under
 CC BY 4.0. Android uses that artwork as the basis for the app icon and in-app
 Raven. The K2040 creator logo shown in the About card was supplied and contributed
